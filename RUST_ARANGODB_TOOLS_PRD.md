@@ -232,7 +232,7 @@ Responsibilities:
 
 Responsibilities:
 
-- Provide a single `arangox` binary with `import`, `export`, `dump`, `restore`, and `rdf` subcommands, so connection/auth/output options are shared and documented once.
+- Provide a single `arangox` binary with `import`, `export`, `dump`, `restore`, `rdf`, and `graph` subcommands, so connection/auth/output options are shared and documented once.
 - Map CLI options to library config structs.
 - Provide progress output and machine-readable logs.
 - Support config files and environment variables.
@@ -283,6 +283,12 @@ Responsibilities:
 - Validate `_from`/`_to` presence as a client-side preflight when importing into an edge collection, instead of relying solely on server-side rejection.
 - Support `_from`/`_to` key-prefixing options for edge imports, equivalent to `arangoimport`'s `--from-collection-prefix`/`--to-collection-prefix`. The edge preflight must accept bare keys when a prefix option will rewrite them.
 - Import delivery semantics are at-least-once: a retried or resumed import may re-send documents from an incomplete batch. Document this, recommend deterministic `_key` strategies for idempotency, and define the interplay with duplicate modes (resuming with `onDuplicate=error` would fail spuriously on re-sent documents; resume requires an idempotent mode or documented behavior).
+- Support the CSV/TSV dialect a real file actually uses: field separator, quote character, backslash escaping, a preamble to skip before the header, a header supplied from a separate file, and tolerance of rows whose field count differs. Name these after `arangoimport`'s equivalents so a command reads the same against either tool. A file that is not comma-separated with a header on the first line must be loadable without pre-processing — otherwise the tool cannot be evaluated at all, which is a harsher failure than any missing feature.
+- Support reshaping delimited input during the load: force a column's type, rename a column, build an attribute from several columns, and drop a column. Name these after `arangoimport`'s options too, so a script generated for one tool runs against the other.
+- Type detection for delimited input must be disableable globally. Detection runs per value, so one column can otherwise hold a string in one row and a number in the next, silently breaking an exact-match join or a blocking key on an identifier. A per-column type override is more specific and takes precedence over the global setting.
+- Attributes ArangoDB requires to be strings (`_key`, `_from`, `_to`, `_id`) must never be type-inferred from delimited input. A numeric `_key` is rejected by the server as an illegal document key, so inferring it makes an ordinary CSV dump unloadable.
+- A row whose field count differs from the header is an error by default. Loading it silently yields a document with attributes missing, or with surplus values discarded, and neither appears in a document count or an exit code. An explicit option may allow it, for a source that genuinely has optional trailing columns.
+- A row whose edge endpoint is present but empty carries no edge and must be skipped rather than rejected: a relational export writes an empty field for an optional foreign key with no value, so failing would make an ordinary nullable key unloadable. Skips must be counted and reported, so an unexpectedly empty *required* key is still visible. A missing endpoint attribute remains fatal — that is a mapping error affecting every row, not per-row data.
 
 #### 8.2.1 Future Input Formats (post-alpha)
 
@@ -363,6 +369,14 @@ Default RDF model:
 - Subject and object resources become vertices.
 - Literal objects are represented either as literal vertices or embedded edge attributes, configurable by policy.
 - Predicate IRI is stored on each edge and may optionally determine edge collection.
+
+### 8.7 Named Graphs
+
+- Support creating and dropping a named graph over existing collections, so a bulk load can declare its graph without a separate ArangoDB client installation. Without this the final step of a migration still requires `arangosh`, which means installing the whole client package for one API call and defeats the single-binary benefit.
+- Edge definitions are given in the same shape as the server's own `graph._relation(edge, from, to)`, so a definition reads the same whichever tool declares it.
+- Collections named in a definition are created if missing, since a graph may be declared before its data is loaded.
+- Creating a graph that already exists is refused rather than silently replaced. An explicit overwrite replaces the definition while leaving collections and their documents intact.
+- Dropping is idempotent and keeps collections by default, so a teardown step can run unconditionally.
 
 ## 9. Storage Requirements
 
@@ -504,6 +518,27 @@ arangox import \
   --input s3://bucket/users.jsonl
 ```
 
+CSV/TSV-only options, named after `arangoimport`'s. Dialect:
+
+```text
+--convert true|false
+--separator CHAR
+--quote CHAR
+--backslash-escape
+--skip-lines N
+--headers-file FILE
+--ignore-missing
+```
+
+Column reshaping:
+
+```text
+--datatype COLUMN=string|number|boolean
+--translate SOURCE=TARGET
+--merge-attributes TARGET=[col1]_[col2]
+--remove-attribute COLUMN
+```
+
 ### 13.3 Dump CLI
 
 ```text
@@ -533,6 +568,18 @@ arangox rdf import \
   --format turtle \
   --vertex-collection rdf_terms \
   --edge-collection rdf_triples
+```
+
+### 13.6 Graph CLI
+
+```text
+arangox graph create \
+  --endpoint http://localhost:8529 \
+  --database mydb \
+  --name demo \
+  --edge-definition 'orders_to_customers:orders->customers'
+
+arangox graph drop --database mydb --name demo
 ```
 
 ## 14. Library API Requirements
@@ -600,6 +647,7 @@ ImportJob::builder()
   `--server.jwt-secret-keyfile` — a minted superuser token is accepted and carries superuser
   rights, a login at `/_open/auth` yields a usable token, and a wrong secret and a wrong
   password each fail with a message naming what to check (§8.1).
+- Differential tests against the official `arangoimport`: load the same fixture through both tools with the same flags and compare the stored documents, so parity is measured rather than asserted. Where behaviour deliberately differs, the test records the difference and the option that reconciles it.
 - Throughput benchmark harness: official `arangoimport` vs `arangox import` on a shared JSONL fixture against the same server (§11.1).
 
 ### 16.3 Storage Tests
@@ -773,6 +821,7 @@ Exit criteria:
 - Dump format: the Rust manifest is canonical; official `arangorestore` compatibility is a scoped best-effort mode (see §15).
 - VelocyPack: MVP uses JSON/JSONL only. The tools must refuse to read VPack dumps with a clear error rather than mishandling them, and VPack support is deferred to a later milestone.
 - Enterprise encryption / encrypted dumps: not supported in MVP; restore must detect them via the `ENCRYPTION` marker and fail loudly (see §9.4).
+- CLI compatibility: from the first tagged release, the CLI flag surface is stable within a `0.x` series — no flag renamed, removed, or changed in meaning. New flags may be added, and a default changes only where the current one is a defect (with the reason recorded in the changelog). Library APIs carry no such promise before `1.0`. This matters because tools that *generate* `arangox` commands into scripts their users keep cannot responsibly target a moving flag surface; it was raised as an adoption blocker by an external consumer before any feature was.
 - Import semantics: at-least-once with documented idempotent-`_key` guidance (see §8.2). Exactly-once is out of scope.
 - JSON array input: parsed incrementally with bounded memory (one top-level element held at a time), so no in-memory size limit is needed.
 - Cluster-aware dump/restore: post-MVP; MVP detects cluster deployments and fails clearly rather than misbehaving (see §3, §8.4).
