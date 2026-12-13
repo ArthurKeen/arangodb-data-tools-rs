@@ -45,6 +45,48 @@ refused rather than silently replaced — pass `--overwrite` to replace it, whic
 drops only the definition. `graph drop` is idempotent: dropping a graph that is
 not there succeeds, so a teardown step can run unconditionally.
 
+## CSV/TSV dialect
+
+A delimited file in the wild is often not comma-separated with a header on the
+first line. These options match `arangoimport`'s, verified by loading the same
+fixtures through both tools and comparing what landed.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `--convert BOOL` | `true` | Detect `null`/`true`/`false`/numbers. `false` keeps every field as text. |
+| `--separator CHAR` | `,` csv, tab tsv | Field separator. Takes `\t`, `\n`, `\r`, `\\`, `\0`. |
+| `--quote CHAR` | `"` | Quote character. |
+| `--backslash-escape` | off | Escape quotes with `\` rather than `""`. |
+| `--skip-lines N` | `0` | Discard N lines; the header is what follows. |
+| `--headers-file FILE` | — | Header comes from this file; the data file has none. |
+| `--ignore-missing` | off | Load a row whose field count differs from the header's. |
+
+### Why `--convert false` matters
+
+Type detection is **per value, not per column**. One column can therefore hold
+a string in one row and a number in the next:
+
+```
+phone
+0123456789   -> "0123456789"  (string: leading zero)
+5551234      -> 5551234       (number)
+555-1234     -> "555-1234"    (string)
+```
+
+That silently breaks an exact-match join or a blocking key on an identifier,
+because `5551234` does not equal `"5551234"`. `--convert false` loads the whole
+file as text, which is what you want whenever identifiers must compare exactly.
+`--datatype` is more specific and still overrides it per column, so one numeric
+column can be typed while the rest stay text.
+
+### Ragged rows are an error
+
+A row whose field count differs from the header's is refused, which matches
+`arangoimport`. Previously such a row loaded silently: a short row produced a
+document with attributes missing, and a long row discarded the surplus, neither
+visible in a count or an exit code. `--ignore-missing` restores the permissive
+behaviour where a source genuinely has optional trailing columns.
+
 ## CSV/TSV column reshaping
 
 A CSV dump rarely has the shape the target graph needs. These four options

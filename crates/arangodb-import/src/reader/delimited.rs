@@ -24,26 +24,64 @@ use serde_json::Value;
 use tokio::io::AsyncRead;
 
 use super::columns::{is_reserved_string_field, ColumnTransforms, ColumnType};
+use super::dialect::DelimitedOptions;
 use super::DocumentStream;
 
 /// Reads delimited rows as JSON objects using the given field `delimiter`,
 /// applying any column reshaping.
-pub(super) fn read<R>(reader: R, delimiter: u8, transforms: ColumnTransforms) -> DocumentStream
+pub(super) fn read<R>(
+    reader: R,
+    delimiter: u8,
+    transforms: ColumnTransforms,
+    dialect: DelimitedOptions,
+) -> DocumentStream
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
     Box::pin(try_stream! {
-        let mut csv = AsyncReaderBuilder::new()
-            .delimiter(delimiter)
-            .has_headers(true)
-            .flexible(true)
-            .create_reader(reader);
+        let separator = dialect.separator_or(delimiter);
 
-        let headers = csv
-            .headers()
-            .await
-            .map_err(map_csv_error)?
-            .clone();
+        // Discard any preamble before the header. Done on a buffered reader so
+        // the CSV parser still sees everything after it.
+        let mut buffered = tokio::io::BufReader::new(reader);
+        for line in 0..dialect.skip_lines {
+            let mut discarded = String::new();
+            let read = tokio::io::AsyncBufReadExt::read_line(&mut buffered, &mut discarded)
+                .await
+                .map_err(Error::from)?;
+            if read == 0 {
+                Err(Error::Parse {
+                    message: format!(
+                        "--skip-lines {} was asked for but the input ended after {} line(s)",
+                        dialect.skip_lines, line
+                    ),
+                    line: Some(line + 1),
+                    column: None,
+                })?;
+            }
+        }
+
+        // A header supplied by --headers-file replaces the one in the data,
+        // which then has none of its own.
+        let external_headers = match &dialect.header_line {
+            Some(line) => Some(parse_header_line(line, separator, &dialect).await?),
+            None => None,
+        };
+
+        let mut csv = AsyncReaderBuilder::new()
+            .delimiter(separator)
+            .quote(dialect.quote)
+            .escape(dialect.backslash_escape.then_some(b'\\'))
+            .has_headers(external_headers.is_none())
+            // `flexible` lets a row carry a different field count; the check
+            // below reports it unless --ignore-missing allows it.
+            .flexible(true)
+            .create_reader(buffered);
+
+        let headers = match external_headers {
+            Some(headers) => headers,
+            None => csv.headers().await.map_err(map_csv_error)?.clone(),
+        };
 
         let mut records = csv.into_records();
         let mut row_no: u64 = 1;
@@ -54,6 +92,24 @@ where
                 line: Some(row_no),
                 column: None,
             })?;
+
+            // A row whose field count differs from the header's silently
+            // yields a document with attributes missing, or with surplus
+            // values dropped. Neither shows up in a count, so it is an error
+            // unless --ignore-missing allows it (matching arangoimport).
+            if !dialect.ignore_missing && record.len() != headers.len() {
+                Err(Error::Parse {
+                    message: format!(
+                        "row has {} field(s) but the header declares {}; pass \
+                         --ignore-missing to load it anyway (surplus fields are \
+                         dropped and absent ones omitted)",
+                        record.len(),
+                        headers.len()
+                    ),
+                    line: Some(row_no),
+                    column: None,
+                })?;
+            }
 
             // 1. Decode every column under its ORIGINAL name. Merge templates
             //    reference source names, so they must be resolvable before any
@@ -67,8 +123,11 @@ where
                     Value::String(field.to_owned())
                 } else {
                     match transforms.column_type(name) {
+                        // An explicit --datatype is more specific than the
+                        // global --convert and overrides it either way.
                         Some(kind) => coerce(field, kind, name, row_no)?,
-                        None => infer_scalar(field),
+                        None if dialect.convert => infer_scalar(field),
+                        None => Value::String(field.to_owned()),
                     }
                 };
                 source.insert(name.to_owned(), value);
@@ -134,6 +193,31 @@ fn coerce(field: &str, kind: ColumnType, column: &str, row: u64) -> Result<Value
     }
 }
 
+/// Parses a header supplied by `--headers-file` using the same dialect as the
+/// data, so a quoted or oddly-separated header is read the same way.
+async fn parse_header_line(
+    line: &str,
+    separator: u8,
+    dialect: &DelimitedOptions,
+) -> Result<csv_async::StringRecord, Error> {
+    let trimmed = line.trim_end_matches(['\n', '\r']).to_owned();
+    let reader = AsyncReaderBuilder::new()
+        .delimiter(separator)
+        .quote(dialect.quote)
+        .escape(dialect.backslash_escape.then_some(b'\\'))
+        .has_headers(false)
+        .flexible(true)
+        .create_reader(std::io::Cursor::new(trimmed.into_bytes()));
+    let mut records = reader.into_records();
+    let record = records
+        .next()
+        .await
+        .transpose()
+        .map_err(|err| Error::config(format!("invalid header line: {err}")))?
+        .ok_or_else(|| Error::config("the headers file is empty"))?;
+    Ok(record)
+}
+
 /// Maps a CSV error encountered while reading headers into a parse error.
 fn map_csv_error(err: csv_async::Error) -> Error {
     Error::Parse {
@@ -184,6 +268,180 @@ fn looks_numeric(token: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Reads with an explicit dialect.
+    fn read_dialect(input: &'static str, dialect: DelimitedOptions) -> Vec<Result<Value, Error>> {
+        futures::executor::block_on(async {
+            read(input.as_bytes(), b',', ColumnTransforms::default(), dialect)
+                .collect::<Vec<_>>()
+                .await
+        })
+    }
+
+    fn ok_rows(input: &'static str, dialect: DelimitedOptions) -> Vec<Value> {
+        read_dialect(input, dialect)
+            .into_iter()
+            .map(|r| r.expect("row parses"))
+            .collect()
+    }
+
+    /// `--convert false` keeps every field as text. Detection is per value, so
+    /// without this one column can hold a string in one row and a number in the
+    /// next — which silently breaks an exact-match join on an identifier.
+    #[test]
+    fn convert_false_keeps_every_field_as_text() {
+        let dialect = DelimitedOptions {
+            convert: false,
+            ..DelimitedOptions::default()
+        };
+        let rows = ok_rows("n,b,z,s\n42,true,null,text\n", dialect);
+        assert_eq!(rows[0]["n"], Value::String("42".into()));
+        assert_eq!(rows[0]["b"], Value::String("true".into()));
+        assert_eq!(rows[0]["z"], Value::String("null".into()));
+        assert_eq!(rows[0]["s"], Value::String("text".into()));
+    }
+
+    /// The per-value detection this exists to disable: one column, two types.
+    #[test]
+    fn conversion_on_can_give_one_column_two_types() {
+        let rows = ok_rows("phone\n0123456789\n5551234\n", DelimitedOptions::default());
+        assert!(rows[0]["phone"].is_string(), "leading zero stays text");
+        assert!(
+            rows[1]["phone"].is_number(),
+            "the next row becomes a number"
+        );
+
+        // With conversion off, the column is consistent.
+        let dialect = DelimitedOptions {
+            convert: false,
+            ..DelimitedOptions::default()
+        };
+        let consistent = ok_rows("phone\n0123456789\n5551234\n", dialect);
+        assert!(consistent.iter().all(|r| r["phone"].is_string()));
+    }
+
+    /// An explicit `--datatype` is more specific than the global switch.
+    #[test]
+    fn datatype_overrides_convert_false() {
+        let transforms =
+            ColumnTransforms::new(&["n=number".to_string()], &[], &[], &[]).expect("valid");
+        let dialect = DelimitedOptions {
+            convert: false,
+            ..DelimitedOptions::default()
+        };
+        let rows: Vec<Value> = futures::executor::block_on(async {
+            read("n,s\n42,7\n".as_bytes(), b',', transforms, dialect)
+                .collect::<Vec<_>>()
+                .await
+        })
+        .into_iter()
+        .map(|r| r.expect("parses"))
+        .collect();
+        assert_eq!(rows[0]["n"], Value::from(42), "the typed column converts");
+        assert_eq!(
+            rows[0]["s"],
+            Value::String("7".into()),
+            "the rest stay text"
+        );
+    }
+
+    #[test]
+    fn separator_and_quote_are_configurable() {
+        let dialect = DelimitedOptions {
+            separator: Some(b';'),
+            quote: b'\'',
+            ..DelimitedOptions::default()
+        };
+        let rows = ok_rows("a;b\n'x;y';2\n", dialect);
+        assert_eq!(
+            rows[0]["a"],
+            Value::String("x;y".into()),
+            "quoted separator"
+        );
+        assert_eq!(rows[0]["b"], Value::from(2));
+    }
+
+    #[test]
+    fn backslash_escapes_quotes_when_asked() {
+        let dialect = DelimitedOptions {
+            backslash_escape: true,
+            ..DelimitedOptions::default()
+        };
+        let rows = ok_rows("a\n\"he said \\\"hi\\\"\"\n", dialect);
+        assert_eq!(rows[0]["a"], Value::String("he said \"hi\"".into()));
+    }
+
+    /// The header is whatever follows the skipped lines, as in arangoimport.
+    #[test]
+    fn skip_lines_discards_a_preamble_before_the_header() {
+        let dialect = DelimitedOptions {
+            skip_lines: 2,
+            ..DelimitedOptions::default()
+        };
+        let rows = ok_rows("junk one\njunk two\nk,v\nr1,hello\n", dialect);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["k"], Value::String("r1".into()));
+        assert_eq!(rows[0]["v"], Value::String("hello".into()));
+    }
+
+    /// Skipping past the end is an error rather than an empty import that
+    /// looks successful.
+    #[test]
+    fn skipping_past_the_end_is_an_error() {
+        let dialect = DelimitedOptions {
+            skip_lines: 10,
+            ..DelimitedOptions::default()
+        };
+        let err = read_dialect("only,one\nrow,here\n", dialect)
+            .into_iter()
+            .next()
+            .expect("a result")
+            .expect_err("must fail");
+        assert!(err.to_string().contains("--skip-lines"), "{err}");
+    }
+
+    /// A header supplied from elsewhere, for a file that has none.
+    #[test]
+    fn an_external_header_names_the_columns() {
+        let dialect = DelimitedOptions {
+            header_line: Some("first,second".to_string()),
+            ..DelimitedOptions::default()
+        };
+        let rows = ok_rows("a,1\nb,2\n", dialect);
+        assert_eq!(rows.len(), 2, "no row is consumed as a header");
+        assert_eq!(rows[0]["first"], Value::String("a".into()));
+        assert_eq!(rows[0]["second"], Value::from(1));
+    }
+
+    /// A ragged row is an error by default. Previously a short row silently
+    /// produced a document with attributes missing and a long row silently
+    /// discarded the surplus, neither visible in a count.
+    #[test]
+    fn a_ragged_row_is_an_error_by_default() {
+        for input in ["k,v,w\nshort\n", "k,v,w\na,1,2,surplus\n"] {
+            let err = read_dialect(input, DelimitedOptions::default())
+                .into_iter()
+                .find_map(Result::err)
+                .unwrap_or_else(|| panic!("expected a failure for {input:?}"));
+            let text = err.to_string();
+            assert!(text.contains("header declares"), "{text}");
+            assert!(
+                text.contains("--ignore-missing"),
+                "names the opt-out: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn ignore_missing_loads_a_ragged_row() {
+        let dialect = DelimitedOptions {
+            ignore_missing: true,
+            ..DelimitedOptions::default()
+        };
+        let rows = ok_rows("k,v,w\nshort\n", dialect);
+        assert_eq!(rows[0]["k"], Value::String("short".into()));
+        assert!(rows[0].get("v").is_none(), "absent columns are omitted");
+    }
+
     use super::super::columns::ColumnTransforms;
 
     /// Reads with transforms, for the reshaping tests.
@@ -197,12 +455,17 @@ mod tests {
         )
         .expect("valid transforms");
         futures::executor::block_on(async {
-            read(input.as_bytes(), b',', transforms)
-                .collect::<Vec<_>>()
-                .await
-                .into_iter()
-                .map(|r| r.expect("row parses"))
-                .collect()
+            read(
+                input.as_bytes(),
+                b',',
+                transforms,
+                DelimitedOptions::default(),
+            )
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .map(|r| r.expect("row parses"))
+            .collect()
         })
     }
 
@@ -247,9 +510,14 @@ mod tests {
         let transforms =
             ColumnTransforms::new(&owned(&["a=number"]), &[], &[], &[]).expect("valid");
         let rows: Vec<_> = futures::executor::block_on(async {
-            read("a\nnot-a-number\n".as_bytes(), b',', transforms)
-                .collect::<Vec<_>>()
-                .await
+            read(
+                "a\nnot-a-number\n".as_bytes(),
+                b',',
+                transforms,
+                DelimitedOptions::default(),
+            )
+            .collect::<Vec<_>>()
+            .await
         });
         let err = rows[0].as_ref().expect_err("must fail").to_string();
         assert!(err.contains("not a valid number"), "{err}");
@@ -315,9 +583,14 @@ mod tests {
     use arangodb_tools_core::Result;
 
     async fn collect(input: &'static str, delimiter: u8) -> Vec<Result<Value>> {
-        read(input.as_bytes(), delimiter, ColumnTransforms::default())
-            .collect()
-            .await
+        read(
+            input.as_bytes(),
+            delimiter,
+            ColumnTransforms::default(),
+            DelimitedOptions::default(),
+        )
+        .collect()
+        .await
     }
 
     #[tokio::test]

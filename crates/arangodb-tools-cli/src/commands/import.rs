@@ -6,8 +6,9 @@ use std::time::Instant;
 
 use arangodb_client::{CollectionKind, ImportOptions, OnDuplicate};
 use arangodb_import::{
-    decompress, read_documents_with, run_import_with_checkpoint, validate_edge_documents,
-    ArangoBatchSender, BatchSender, CheckpointConfig, ColumnTransforms, ImportFormat, SkippedEdges,
+    decompress, parse_char, read_documents_with_dialect, run_import_with_checkpoint,
+    validate_edge_documents, ArangoBatchSender, BatchSender, CheckpointConfig, ColumnTransforms,
+    DelimitedOptions, ImportFormat, SkippedEdges,
 };
 use arangodb_tools_core::config::{BatchConfig, ConcurrencyConfig};
 use arangodb_tools_core::progress::ProgressSnapshot;
@@ -63,6 +64,47 @@ pub(crate) struct ImportArgs {
     /// Truncate the collection before importing (non-atomic; see PRD §8.2).
     #[arg(long)]
     pub overwrite: bool,
+
+    /// Detect `null`, `true`, `false` and numbers in CSV/TSV, rather than
+    /// keeping every field as text.
+    ///
+    /// On by default. Pass `--convert false` to load every column as a string,
+    /// which is what you want when identifiers must compare exactly: detection
+    /// is per value, so one column can otherwise hold `"0123456789"` in one row
+    /// and the number `5551234` in the next. `--datatype` is more specific and
+    /// still overrides this per column.
+    #[arg(long, value_name = "BOOL", default_value_t = true, action = clap::ArgAction::Set)]
+    pub convert: bool,
+
+    /// Field separator for CSV/TSV. Defaults to `,` for CSV and a tab for TSV.
+    ///
+    /// One character, or an escape: `\t`, `\n`, `\r`, `\\`, `\0`.
+    #[arg(long, value_name = "CHAR")]
+    pub separator: Option<String>,
+
+    /// Quote character for CSV/TSV (default `"`).
+    #[arg(long, value_name = "CHAR")]
+    pub quote: Option<String>,
+
+    /// Use `\` to escape quotes, rather than CSV's doubled quote (`""`).
+    #[arg(long)]
+    pub backslash_escape: bool,
+
+    /// Discard this many lines before the header is read (CSV/TSV).
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub skip_lines: u64,
+
+    /// Read the CSV/TSV header from this file; the data file then has none.
+    #[arg(long, value_name = "FILE")]
+    pub headers_file: Option<String>,
+
+    /// Load a row whose field count differs from the header's.
+    ///
+    /// Off by default: a short row silently yields a document with attributes
+    /// missing, and a long row silently discards the surplus, neither of which
+    /// shows up in a count.
+    #[arg(long)]
+    pub ignore_missing: bool,
 
     /// Force a CSV/TSV column to a type: `COLUMN=string|number|boolean`.
     ///
@@ -201,7 +243,9 @@ pub(crate) async fn run(args: ImportArgs, reporter: Reporter) -> Result<()> {
              names and types",
         ));
     }
-    let mut documents = read_documents_with(format, decompress(compression, raw), transforms);
+    let dialect = build_dialect(&args, format).await?;
+    let mut documents =
+        read_documents_with_dialect(format, decompress(compression, raw), transforms, dialect);
     // Rows whose edge endpoint is empty carry no edge and are skipped; the
     // count is reported so an unexpectedly empty required key is still visible.
     let skipped_edges = SkippedEdges::default();
@@ -311,6 +355,69 @@ pub(crate) async fn run(args: ImportArgs, reporter: Reporter) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// Builds the CSV/TSV dialect from the CLI options.
+///
+/// The header file is read here rather than in the reader so it can come from
+/// anywhere `--input` can — a local path or an object-storage URI — and so a
+/// missing one fails before the import opens a connection.
+async fn build_dialect(args: &ImportArgs, format: ImportFormat) -> Result<DelimitedOptions> {
+    let delimited = matches!(format, ImportFormat::Csv | ImportFormat::Tsv);
+    let given = args.separator.is_some()
+        || args.quote.is_some()
+        || args.backslash_escape
+        || args.skip_lines > 0
+        || args.headers_file.is_some()
+        || args.ignore_missing
+        || !args.convert;
+    if given && !delimited {
+        return Err(Error::config(
+            "--convert, --separator, --quote, --backslash-escape, --skip-lines, \
+             --headers-file and --ignore-missing apply to CSV/TSV input only; JSON \
+             and JSONL documents carry their own structure",
+        ));
+    }
+
+    let header_line = match &args.headers_file {
+        Some(location) => {
+            let mut reader = open_input(location).await.map_err(|err| {
+                Error::config(format!("cannot read --headers-file '{location}': {err}"))
+            })?;
+            // Only the first line is the header; the file may hold more.
+            let mut buffered = tokio::io::BufReader::new(&mut reader);
+            let mut first = String::new();
+            tokio::io::AsyncBufReadExt::read_line(&mut buffered, &mut first)
+                .await
+                .map_err(|err| {
+                    Error::config(format!("cannot read --headers-file '{location}': {err}"))
+                })?;
+            if first.trim().is_empty() {
+                return Err(Error::config(format!(
+                    "--headers-file '{location}' is empty"
+                )));
+            }
+            Some(first)
+        }
+        None => None,
+    };
+
+    Ok(DelimitedOptions {
+        separator: args
+            .separator
+            .as_deref()
+            .map(|text| parse_char(text, "--separator"))
+            .transpose()?,
+        quote: match args.quote.as_deref() {
+            Some(text) => parse_char(text, "--quote")?,
+            None => b'"',
+        },
+        backslash_escape: args.backslash_escape,
+        skip_lines: args.skip_lines,
+        header_line,
+        ignore_missing: args.ignore_missing,
+        convert: args.convert,
+    })
 }
 
 /// Resolves the import format from an explicit `--format` or the input path.

@@ -39,7 +39,10 @@ pub use batch::{into_batches, Batch};
 pub use edge::{validate_edge_documents, SkippedEdges};
 pub use format::ImportFormat;
 pub use reader::columns::{ColumnTransforms, ColumnType};
-pub use reader::{read_documents, read_documents_with, DocumentStream};
+pub use reader::dialect::{parse_char, DelimitedOptions};
+pub use reader::{
+    read_documents, read_documents_with, read_documents_with_dialect, DocumentStream,
+};
 pub use sender::{
     load_checkpoint, run_import, run_import_with_checkpoint, ArangoBatchSender, BatchSender,
     CheckpointConfig, ImportSummary,

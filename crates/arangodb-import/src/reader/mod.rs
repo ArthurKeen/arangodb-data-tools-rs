@@ -6,8 +6,10 @@
 //! memory. The downstream batcher and sender treat all formats uniformly.
 
 pub mod columns;
+pub mod dialect;
 
 use columns::ColumnTransforms;
+use dialect::DelimitedOptions;
 mod delimited;
 mod json_array;
 mod jsonl;
@@ -50,12 +52,34 @@ pub fn read_documents_with<R>(
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
+    read_documents_with_dialect(format, reader, transforms, DelimitedOptions::default())
+}
+
+/// Reads `reader` as `format`, applying per-column reshaping and CSV/TSV
+/// dialect settings.
+///
+/// `dialect` only affects delimited input; JSON and JSONL carry their own
+/// structure.
+pub fn read_documents_with_dialect<R>(
+    format: ImportFormat,
+    reader: R,
+    transforms: ColumnTransforms,
+    dialect: DelimitedOptions,
+) -> DocumentStream
+where
+    R: AsyncRead + Unpin + Send + 'static,
+{
     match format {
         ImportFormat::JsonLines => jsonl::read(reader),
         ImportFormat::JsonArray => json_array::read(reader),
         ImportFormat::Csv | ImportFormat::Tsv => {
             // `delimiter()` is always `Some` for CSV/TSV.
-            delimited::read(reader, format.delimiter().unwrap_or(b','), transforms)
+            delimited::read(
+                reader,
+                format.delimiter().unwrap_or(b','),
+                transforms,
+                dialect,
+            )
         }
     }
 }

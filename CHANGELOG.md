@@ -6,6 +6,29 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
+## Unreleased
+
+### Added
+
+- CSV/TSV dialect options matching `arangoimport`: `--convert`, `--separator`,
+  `--quote`, `--backslash-escape`, `--skip-lines`, `--headers-file` and
+  `--ignore-missing`. Verified by loading the same fixtures through both tools
+  and comparing the stored documents. Without these a file that is not
+  comma-separated with a header on the first line could not be loaded at all.
+
+### Changed
+
+- **A ragged CSV/TSV row is now an error.** A row whose field count differs
+  from the header's previously loaded silently — a short row produced a
+  document with attributes missing, a long row discarded the surplus, and
+  neither appeared in the count or the exit code. `--ignore-missing` restores
+  the old behaviour where it is wanted.
+
+  This is a default change within `0.1.x`, which the compatibility promise
+  allows only where the current default is a defect. Silently storing a
+  document that does not match its source is such a defect: it is the failure
+  mode the rest of the tool is built to avoid.
+
 ## v0.1.0 — 2026-10-19
 
 First tagged release. Alpha: the CLI is usable and its flags are stable within

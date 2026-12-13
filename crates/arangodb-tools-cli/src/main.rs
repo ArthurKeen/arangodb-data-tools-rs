@@ -30,7 +30,10 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Bulk-import CSV, TSV, JSON, or JSONL data into a collection.
-    Import(commands::import::ImportArgs),
+    ///
+    /// Boxed: `import` carries far more options than the other subcommands, and
+    /// an unboxed variant would size every `Command` to match it.
+    Import(Box<commands::import::ImportArgs>),
     /// Export a collection or AQL query to JSONL, JSON, or CSV.
     Export(commands::export::ExportArgs),
     /// Dump a database to a directory or object-store prefix.
@@ -48,7 +51,7 @@ async fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let reporter = Reporter::new(cli.output_format);
     let result = match cli.command {
-        Command::Import(args) => commands::import::run(args, reporter).await,
+        Command::Import(args) => commands::import::run(*args, reporter).await,
         Command::Export(args) => commands::export::run(args, reporter).await,
         Command::Dump(args) => commands::dump::run(args, reporter).await,
         Command::Restore(args) => commands::restore::run(args, reporter).await,
