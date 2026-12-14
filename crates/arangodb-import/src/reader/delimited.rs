@@ -243,6 +243,21 @@ fn infer_scalar(field: &str) -> Value {
         if let Ok(int) = field.parse::<i64>() {
             return Value::from(int);
         }
+        // Unsigned, for whole numbers between i64::MAX and u64::MAX. ArangoDB
+        // stores these exactly (verified on 3.12: u64::MAX round-trips), so
+        // they stay numbers rather than becoming text.
+        if let Ok(uint) = field.parse::<u64>() {
+            return Value::from(uint);
+        }
+        // A whole number too large even for u64 cannot be represented exactly
+        // by f64: `10000000000000000001` would come back as
+        // `10000000000000000000`, losing the last digit with nothing to show
+        // for it. Keep the text as written instead, so no digit is lost
+        // silently. A value written with a decimal point or an exponent is
+        // meant to be a float, so it still converts.
+        if is_integral(field) {
+            return Value::String(field.to_owned());
+        }
         if let Ok(float) = field.parse::<f64>() {
             if float.is_finite() {
                 return Value::from(float);
@@ -250,6 +265,15 @@ fn infer_scalar(field: &str) -> Value {
         }
     }
     Value::String(field.to_owned())
+}
+
+/// Whether a numeric token is a whole number, written without a decimal point
+/// or an exponent.
+///
+/// Such a token is only worth converting when the conversion is exact: an
+/// integer the caller wrote in full should not come back with fewer digits.
+fn is_integral(token: &str) -> bool {
+    !token.contains(['.', 'e', 'E'])
 }
 
 /// Returns `true` if `token` should be treated as a number rather than a
@@ -268,6 +292,54 @@ fn looks_numeric(token: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Reads a CSV with default transforms and dialect.
+    fn ok_rows_default(input: &'static str) -> Vec<Value> {
+        ok_rows(input, DelimitedOptions::default())
+    }
+
+    /// A whole number is only converted when the conversion is exact.
+    ///
+    /// Found via r2g, which hit the same defect from the other side: a CSV
+    /// value above the 64-bit range was converted to a float and came back
+    /// with digits missing. ArangoDB itself stores a u64 exactly (verified on
+    /// 3.12: u64::MAX round-trips), so the range worth converting is wider
+    /// than i64 — but past u64 the only lossless option is the text as
+    /// written.
+    #[test]
+    fn whole_numbers_convert_only_when_exact() {
+        let rows = ok_rows_default("a,b,c,d\n9223372036854775807,10000000000000000001,18446744073709551615,123456789012345678901234567890\n");
+        let r = &rows[0];
+
+        // i64 and u64 ranges stay numbers, exactly.
+        assert_eq!(r["a"], Value::from(9_223_372_036_854_775_807_i64));
+        assert_eq!(r["b"], Value::from(10_000_000_000_000_000_001_u64));
+        assert_eq!(r["c"], Value::from(u64::MAX));
+
+        // Beyond u64, a float would lose digits, so the text is kept.
+        assert_eq!(
+            r["d"],
+            Value::String("123456789012345678901234567890".into()),
+            "an integer too large for u64 must not become a lossy float"
+        );
+    }
+
+    /// A value written as a float is still a float: the caller asked for one.
+    #[test]
+    fn decimals_and_exponents_still_convert() {
+        let rows = ok_rows_default("a,b,c\n1.5,1e30,-2.25\n");
+        assert_eq!(rows[0]["a"], Value::from(1.5));
+        assert!(rows[0]["b"].is_f64(), "exponent form stays a float");
+        assert_eq!(rows[0]["c"], Value::from(-2.25));
+    }
+
+    /// A negative whole number below i64::MIN is not a u64 either, so it keeps
+    /// its text rather than losing digits as a float.
+    #[test]
+    fn negative_integers_beyond_i64_keep_their_text() {
+        let rows = ok_rows_default("a\n-10000000000000000001\n");
+        assert_eq!(rows[0]["a"], Value::String("-10000000000000000001".into()));
+    }
+
     /// Reads with an explicit dialect.
     fn read_dialect(input: &'static str, dialect: DelimitedOptions) -> Vec<Result<Value, Error>> {
         futures::executor::block_on(async {

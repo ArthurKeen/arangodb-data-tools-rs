@@ -6,6 +6,20 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
+## Unreleased
+
+### Fixed
+
+- A whole number too large for a 64-bit integer silently lost digits. CSV type
+  detection tried `i64` and then fell back to `f64`, so `10000000000000000001`
+  was stored as `10000000000000000000` and a 30-digit value became
+  `1.2345678901234568e+29`. Detection now also tries `u64`, which ArangoDB
+  stores exactly, and keeps the text as written for a whole number beyond that
+  — converting it could only lose digits. A value written with a decimal point
+  or an exponent still converts, since a float is what the caller asked for.
+
+  Found through r2g, which hit the same defect from the other side.
+
 ## v0.1.1 — 2026-12-13
 
 ### Added
