@@ -2,7 +2,7 @@
 
 A Rust library and CLI toolkit for ArangoDB bulk data workflows: **import**, **export**, **dump**, and **restore**, with first-class support for pluggable storage backends (local files and object storage such as S3, GCS, Azure, and SeaweedFS) and RDF bulk-loading (N-Triples, N-Quads, and Turtle).
 
-> **Status: alpha (`v0.1.0`).**
+> **Status: alpha (`v0.1.1`).**
 > This project is a clean-room reimplementation modeled on the behavior of ArangoDB's client tools (`arangoimport`, `arangoexport`, `arangodump`, `arangorestore`). It does **not** embed or link ArangoDB's C++ client code. Interoperability with the official tools is a scoped, best-effort goal and is not yet guaranteed.
 >
 > **CLI compatibility promise.** From `v0.1.0`, the CLI's flag surface is stable
@@ -48,7 +48,7 @@ arangodb-rdf     = { git = "https://github.com/ArthurKeen/arangodb-data-tools-rs
 arangodb-storage = { git = "https://github.com/ArthurKeen/arangodb-data-tools-rs" }
 ```
 
-Pin a tag with `tag = "v0.1.0"` for anything reproducible. The CLI's flag
+Pin a tag with `tag = "v0.1.1"` for anything reproducible. The CLI's flag
 surface is stable within `0.1.x` (see the compatibility promise above); library
 APIs are not yet.
 

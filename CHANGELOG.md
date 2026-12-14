@@ -6,28 +6,54 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
-## Unreleased
+## v0.1.1 — 2026-12-13
 
 ### Added
 
 - CSV/TSV dialect options matching `arangoimport`: `--convert`, `--separator`,
   `--quote`, `--backslash-escape`, `--skip-lines`, `--headers-file` and
-  `--ignore-missing`. Verified by loading the same fixtures through both tools
-  and comparing the stored documents. Without these a file that is not
-  comma-separated with a header on the first line could not be loaded at all.
+  `--ignore-missing`. Without these, a file that is not comma-separated with a
+  header on the first line could not be loaded at all. Parity confirmed by
+  differential test: the same fixture through both tools, comparing the stored
+  documents.
+- `--convert false` loads every column as text. Type detection runs per value,
+  so one column could otherwise hold `"0123456789"` in one row and the number
+  `5551234` in the next — which silently breaks an exact-match join or blocking
+  key on an identifier. `--datatype` is more specific and still wins per column.
+
+### Fixed
+
+- `import` reported `retries: 0` on every run. The retry counters were made
+  real for `dump`, `restore` and `export` but `import` was missed — the command
+  most likely to hit a retry. Verified through a proxy injecting three 503s.
+- `Cargo.lock` pinned `pin-project-lite` 0.2.17, which is yanked.
 
 ### Changed
 
 - **A ragged CSV/TSV row is now an error.** A row whose field count differs
-  from the header's previously loaded silently — a short row produced a
-  document with attributes missing, a long row discarded the surplus, and
-  neither appeared in the count or the exit code. `--ignore-missing` restores
-  the old behaviour where it is wanted.
+  from the header's previously loaded silently: a short row produced a document
+  with attributes missing, a long row discarded the surplus, and neither
+  appeared in the count or the exit code. Three such rows reported "imported 3
+  documents", `errors=0`, exit 0. `--ignore-missing` restores the permissive
+  behaviour for a source with genuinely optional trailing columns.
 
   This is a default change within `0.1.x`, which the compatibility promise
   allows only where the current default is a defect. Silently storing a
-  document that does not match its source is such a defect: it is the failure
-  mode the rest of the tool is built to avoid.
+  document that does not match its source is such a defect.
+
+### Testing
+
+- Content-fidelity suites for import, export and dump/restore. The live tests
+  previously asserted that data *arrived* — counts, summary numbers, key sets —
+  and never that it arrived *correct*; a defect loading the right number of
+  documents with wrong values would have passed all of them. They now read
+  documents back and compare values and JSON types against the source.
+
+### Documentation
+
+- The PRD now describes the CSV dialect and reshaping rules, named graphs, the
+  edge-endpoint skip, the differential-test requirement, and the CLI
+  compatibility policy — all behaviour that had shipped without being specified.
 
 ## v0.1.0 — 2026-10-19
 
