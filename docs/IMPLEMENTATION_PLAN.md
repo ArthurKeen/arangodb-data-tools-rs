@@ -8,6 +8,10 @@ Companion documents (to be created as work proceeds):
 - `docs/dump-format.md` — canonical manifest + on-disk/object layout spec.
 - `docs/rdf-import.md` — RDF graph model and key strategy.
 
+Session notes (decision records, not requirements):
+
+- [`docs/sessions/IFC.md`](sessions/IFC.md) — 2026-12-16. Where a future IFC import would live, and what it would refuse to become.
+
 ---
 
 ## 1. Guiding Principles
