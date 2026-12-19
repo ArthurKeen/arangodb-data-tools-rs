@@ -14,6 +14,7 @@ MCP server is reachable, after which this directory can be emptied.
 |---|---|---|---|
 | [REQ-110-output-format.md](REQ-110-output-format.md) | REQ-110 / §13.1 | wrong-signature | applied 2026-10-05 |
 | [NEW-jwt-authentication.md](NEW-jwt-authentication.md) | new (§8.1, §13.1, §16.2) | new-requirement | applied 2026-10-05 |
+| [NEW-ifc-import.md](NEW-ifc-import.md) | new (§8.8, Milestone 8) | new-requirement | proposed 2026-12-16 |
 
 [sync-2026-10-05.md](sync-2026-10-05.md) records the deferred audit that
 accompanied them.

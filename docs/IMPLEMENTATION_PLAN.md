@@ -12,6 +12,10 @@ Session notes (decision records, not requirements):
 
 - [`docs/sessions/IFC.md`](sessions/IFC.md) — 2026-12-16. Where a future IFC import would live, and what it would refuse to become.
 
+IFC build plan (not a requirement until the PRD patch is accepted):
+
+- [`docs/ifc-implementation-plan.md`](ifc-implementation-plan.md) — schedule, implementation, and tests. The proposed PRD text is [`docs/prd-patches/NEW-ifc-import.md`](prd-patches/NEW-ifc-import.md).
+
 ---
 
 ## 1. Guiding Principles
