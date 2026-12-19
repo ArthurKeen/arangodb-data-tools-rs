@@ -2,9 +2,11 @@ name: Nightly cross-backend
 
 # Live storage-backend coverage that is too heavy for every PR: a matrix that
 # runs the same URI-driven suite (crates/arangodb-storage/tests/backend_round_trip.rs)
-# against MinIO (S3), SeaweedFS (S3 gateway), and Azurite (Azure), plus a
-# secret-gated job for real Google Cloud Storage. Each backend also runs the
-# `throughput_baseline` benchmark and records MiB/s in the job summary.
+# against SeaweedFS (S3 gateway) and Azurite (Azure), plus a secret-gated job
+# for real Google Cloud Storage. Plain `s3://` runs against SeaweedFS in the
+# CI workflow on every push. MinIO was dropped: it no longer publishes images.
+# Each backend also runs the `throughput_baseline` benchmark and records MiB/s
+# in the job summary.
 
 on:
   schedule:
@@ -20,13 +22,11 @@ jobs:
   backends:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: minio-s3
-            scheme: minio
-            uri: s3://arangox-test
           - name: seaweedfs-s3
             scheme: seaweed
             uri: seaweed+s3://arangox-test
@@ -38,35 +38,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      # --- MinIO (S3) ---------------------------------------------------------
-      - name: Start MinIO and create the bucket
-        if: matrix.scheme == 'minio'
-        run: |
-          docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-            minio/minio server /data
-          until curl -sf http://127.0.0.1:9000/minio/health/ready >/dev/null; do sleep 1; done
-          docker run --rm --network host --entrypoint sh minio/mc -c \
-            "mc alias set h http://127.0.0.1:9000 minioadmin minioadmin && mc mb --ignore-existing h/arangox-test"
-          {
-            echo "AWS_ENDPOINT=http://127.0.0.1:9000"
-            echo "AWS_ALLOW_HTTP=true"
-            echo "AWS_REGION=us-east-1"
-            echo "AWS_ACCESS_KEY_ID=minioadmin"
-            echo "AWS_SECRET_ACCESS_KEY=minioadmin"
-          } >> "$GITHUB_ENV"
-
       # --- SeaweedFS (S3 gateway) --------------------------------------------
       - name: Start SeaweedFS and create the bucket
         if: matrix.scheme == 'seaweed'
         run: |
-          docker run -d --name seaweedfs -p 8333:8333 -p 9333:9333 -p 8080:8080 \
-            chrislusf/seaweedfs server -s3 -dir=/data
-          # Wait for the S3 gateway to accept connections.
-          until curl -sf http://127.0.0.1:8333 >/dev/null 2>&1; do sleep 1; done
-          # SeaweedFS's S3 gateway accepts any credentials by default.
-          docker run --rm --network host --entrypoint sh minio/mc -c \
-            "mc alias set h http://127.0.0.1:8333 any any && mc mb --ignore-existing h/arangox-test"
+          docker run -d --name seaweedfs -p 8333:8333 \
+            chrislusf/seaweedfs:4.58 server -s3 -dir=/data
+          # Any HTTP answer means the gateway is up. Give up after two minutes.
+          timeout 120 sh -c 'until curl -s -o /dev/null http://127.0.0.1:8333; do sleep 1; done' \
+            || { docker logs seaweedfs; exit 1; }
           {
             echo "AWS_ENDPOINT=http://127.0.0.1:8333"
             echo "AWS_ALLOW_HTTP=true"
@@ -74,6 +54,10 @@ jobs:
             echo "AWS_ACCESS_KEY_ID=any"
             echo "AWS_SECRET_ACCESS_KEY=anysecret"
           } >> "$GITHUB_ENV"
+          # SeaweedFS's S3 gateway accepts any credentials by default. The
+          # runner image ships the AWS CLI.
+          AWS_ACCESS_KEY_ID=any AWS_SECRET_ACCESS_KEY=anysecret AWS_REGION=us-east-1 \
+            aws --endpoint-url http://127.0.0.1:8333 s3 mb s3://arangox-test
 
       # --- Azurite (Azure Blob emulator) -------------------------------------
       - name: Start Azurite and create the container
@@ -82,7 +66,10 @@ jobs:
           docker run -d --name azurite -p 10000:10000 \
             mcr.microsoft.com/azure-storage/azurite \
             azurite-blob --blobHost 0.0.0.0
-          until curl -sf http://127.0.0.1:10000/devstoreaccount1 >/dev/null 2>&1; do sleep 1; done
+          # Azurite answers 400 to a bare account URL, so `curl -f` never
+          # succeeds; any HTTP answer means it is up. Give up after two minutes.
+          timeout 120 sh -c 'until curl -s -o /dev/null http://127.0.0.1:10000/devstoreaccount1; do sleep 1; done' \
+            || { docker logs azurite; exit 1; }
           az storage container create --name arangox-test \
             --connection-string "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;"
           {
@@ -107,6 +94,7 @@ jobs:
   gcs-live:
     name: gcs (real)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Check for GCS credentials
