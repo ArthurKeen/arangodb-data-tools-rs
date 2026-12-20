@@ -323,6 +323,33 @@ mod tests {
         );
     }
 
+    /// The exact boundaries of the converting range, as documented in
+    /// `docs/cli-reference.md`. Pinned here so the table and the code cannot
+    /// drift apart: the two values either side of each limit.
+    #[test]
+    fn conversion_boundaries_match_the_documented_table() {
+        let rows = ok_rows_default(
+            "min,below_min,max,above_max\n-9223372036854775808,-9223372036854775809,18446744073709551615,18446744073709551616\n",
+        );
+        let r = &rows[0];
+
+        // i64::MIN converts; one less has no exact form, so it keeps its text.
+        assert_eq!(r["min"], Value::from(i64::MIN));
+        assert_eq!(
+            r["below_min"],
+            Value::String("-9223372036854775809".into()),
+            "below i64::MIN is not a u64 either, so it must stay text"
+        );
+
+        // u64::MAX converts; one more keeps its text.
+        assert_eq!(r["max"], Value::from(u64::MAX));
+        assert_eq!(
+            r["above_max"],
+            Value::String("18446744073709551616".into()),
+            "past u64::MAX the only lossless form is the text as written"
+        );
+    }
+
     /// A value written as a float is still a float: the caller asked for one.
     #[test]
     fn decimals_and_exponents_still_convert() {

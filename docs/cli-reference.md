@@ -79,6 +79,26 @@ file as text, which is what you want whenever identifiers must compare exactly.
 `--datatype` is more specific and still overrides it per column, so one numeric
 column can be typed while the rest stay text.
 
+### Large whole numbers keep every digit
+
+Detection converts a whole number only when the conversion is exact. The
+verified ranges, measured against ArangoDB 3.12:
+
+| Written in the CSV | Stored as | Why |
+| --- | --- | --- |
+| up to `9223372036854775807` | number (`i64`) | exact |
+| up to `18446744073709551615` | number (`u64`) | exact — `u64::MAX` round-trips through the server |
+| anything longer | **string, as written** | no exact form exists; a float would drop digits |
+| below `-9223372036854775808` | **string, as written** | too small for `i64`, not a `u64` |
+| `1.5`, `1e30` | number (float) | written as a float, so converted as one |
+
+The ranges are stated here rather than in the requirement because they depend
+on what the server stores exactly, not on what Rust offers. Measured before the fix:
+`10000000000000000001` was stored as `10000000000000000000`, and a 30-digit
+value as `1.2345678901234568e+29` — no error, no warning, and the count and
+exit code both looked clean. Use `--datatype COLUMN=string` or `--convert false` if
+you want such a column as text regardless of its width.
+
 ### Ragged rows are an error
 
 A row whose field count differs from the header's is refused, which matches
