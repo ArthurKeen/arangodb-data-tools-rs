@@ -477,10 +477,37 @@ mod tests {
         let err = coerce_n("123456789012345678901234567890").expect_err("must refuse");
         let msg = err.to_string();
         assert!(msg.contains("too large to store exactly"), "got: {msg}");
+        // The requirement asks the error to name three things; pin each.
+        assert!(msg.contains("'n'"), "must name the column: {msg}");
+        assert!(
+            msg.contains("--datatype n=number"),
+            "must name the flag that caused it: {msg}"
+        );
         assert!(
             msg.contains("--datatype n=string"),
-            "must say what to do: {msg}"
+            "must name the alternative: {msg}"
         );
+
+        // An empty field is absence, not a value to convert: it stays null
+        // even under an explicit override, as the requirement carves out.
+        // Needs a second column: a lone empty field is a blank line, which the
+        // CSV reader skips before any coercion happens.
+        let transforms =
+            ColumnTransforms::new(&["n=number".to_string()], &[], &[], &[]).expect("valid");
+        let with_empty: Vec<Value> = futures::executor::block_on(async {
+            read(
+                "n,s\n,keep\n".as_bytes(),
+                b',',
+                transforms,
+                DelimitedOptions::default(),
+            )
+            .collect::<Vec<_>>()
+            .await
+        })
+        .into_iter()
+        .map(|r| r.expect("empty field is allowed under --datatype=number"))
+        .collect();
+        assert_eq!(with_empty[0]["n"], Value::Null);
 
         // A value written as a float is still honoured: the caller wrote one.
         assert!(coerce_n("1e30").expect("float converts")["n"].is_f64());
