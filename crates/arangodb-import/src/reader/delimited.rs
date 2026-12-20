@@ -179,6 +179,29 @@ fn coerce(field: &str, kind: ColumnType, column: &str, row: u64) -> Result<Value
             if let Ok(int) = field.parse::<i64>() {
                 return Ok(Value::from(int));
             }
+            // Same exactness rule as `infer_scalar`: u64 next, because ArangoDB
+            // stores it exactly. Asking for a number explicitly does not make a
+            // lossy conversion acceptable — it only makes it harder to notice,
+            // since the caller believes they pinned the type.
+            if let Ok(uint) = field.parse::<u64>() {
+                return Ok(Value::from(uint));
+            }
+            // A whole number past u64 has no exact numeric form. Detection keeps
+            // the text; here the caller explicitly demanded a number, so
+            // silently handing back a string would contradict the request just
+            // as silently dropping digits would. Refuse and say what to do.
+            if is_integral(field) {
+                return Err(Error::Parse {
+                    message: format!(
+                        "column '{column}' value '{field}' is a whole number too large to \
+                         store exactly (requested by --datatype {column}=number). No exact \
+                         numeric form exists; use --datatype {column}=string to keep it as \
+                         written."
+                    ),
+                    line: Some(row),
+                    column: None,
+                });
+            }
             match field.parse::<f64>() {
                 Ok(float) if float.is_finite() => Ok(Value::from(float)),
                 _ => Err(bad("number")),
@@ -416,6 +439,51 @@ mod tests {
         };
         let consistent = ok_rows("phone\n0123456789\n5551234\n", dialect);
         assert!(consistent.iter().all(|r| r["phone"].is_string()));
+    }
+
+    /// `--datatype COLUMN=number` must be as lossless as detection is.
+    ///
+    /// cb490c7 fixed the exactness rule in `infer_scalar` and missed `coerce`,
+    /// so the explicit path kept converting through f64: u64::MAX came back as
+    /// 1.8446744073709552e+19. Pinning a column's type is what a careful user
+    /// does to AVOID surprises, which made this the worse of the two paths to
+    /// leave broken.
+    #[test]
+    fn datatype_number_is_lossless_or_refuses() {
+        let coerce_n = |text: &'static str| {
+            let transforms =
+                ColumnTransforms::new(&["n=number".to_string()], &[], &[], &[]).expect("valid");
+            // Leaked so the reader's `'static` bound is satisfied; a test may.
+            let input: &'static [u8] =
+                Box::leak(format!("n\n{text}\n").into_bytes().into_boxed_slice());
+            futures::executor::block_on(async move {
+                read(input, b',', transforms, DelimitedOptions::default())
+                    .collect::<Vec<_>>()
+                    .await
+            })
+            .into_iter()
+            .next()
+            .expect("one row")
+        };
+
+        // The u64 band converts exactly rather than rounding through f64.
+        assert_eq!(
+            coerce_n("18446744073709551615").expect("u64::MAX is exact")["n"],
+            Value::from(u64::MAX)
+        );
+
+        // Past u64 there is no exact number, so it is refused with advice
+        // rather than silently rounded.
+        let err = coerce_n("123456789012345678901234567890").expect_err("must refuse");
+        let msg = err.to_string();
+        assert!(msg.contains("too large to store exactly"), "got: {msg}");
+        assert!(
+            msg.contains("--datatype n=string"),
+            "must say what to do: {msg}"
+        );
+
+        // A value written as a float is still honoured: the caller wrote one.
+        assert!(coerce_n("1e30").expect("float converts")["n"].is_f64());
     }
 
     /// An explicit `--datatype` is more specific than the global switch.

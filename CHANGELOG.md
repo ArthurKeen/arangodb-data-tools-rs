@@ -6,7 +6,7 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
-## Unreleased
+## v0.1.2 — 2026-12-19
 
 ### Fixed
 
@@ -19,6 +19,30 @@ working across patch upgrades. Library APIs carry no such promise before `1.0`.
   or an exponent still converts, since a float is what the caller asked for.
 
   Found through r2g, which hit the same defect from the other side.
+
+- The same digit loss survived on the explicit path: `--datatype COLUMN=number`
+  still converted through `f64`, so a pinned column turned `18446744073709551615`
+  into `1.8446744073709552e+19`. It now applies the same exactness rule, and
+  refuses a whole number past `u64::MAX` — naming `--datatype COLUMN=string` in
+  the error — rather than rounding it silently. Pinning a type is what a careful
+  user does to avoid surprises, which made this the worse of the two paths to
+  leave broken.
+
+### Changed
+
+- A whole number larger than `18446744073709551615` now arrives as a **string**
+  where it previously arrived as a number. The old number was wrong — digits
+  had already been dropped to fit a float — so nothing that was correct before
+  becomes incorrect now, but a consumer doing arithmetic on such a column will
+  see a string and should either widen its handling or pin the column with
+  `--datatype COLUMN=string`. Values up to that bound are unaffected except
+  that those above `9223372036854775807` are now exact rather than rounded.
+  The CLI flag surface is unchanged, so generated scripts keep working.
+- `--datatype COLUMN=number` now **fails the row** for a whole number past
+  `u64::MAX` where it previously produced a rounded float. This turns a silent
+  corruption into a loud, actionable error, but it is a new failure for any
+  input that was quietly being mangled before — check such columns before
+  upgrading if you pin them to `number`.
 
 ## v0.1.1 — 2026-12-13
 

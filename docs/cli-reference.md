@@ -99,6 +99,13 @@ value as `1.2345678901234568e+29` — no error, no warning, and the count and
 exit code both looked clean. Use `--datatype COLUMN=string` or `--convert false` if
 you want such a column as text regardless of its width.
 
+`--datatype COLUMN=number` follows the same rule rather than overriding it: it
+converts the `i64` and `u64` bands exactly, and **refuses** a whole number past
+`u64::MAX` instead of rounding it, naming `--datatype COLUMN=string` in the
+error. Pinning a column's type is what you do to avoid surprises, so it is the
+last place a silent rounding belongs. A value written as a float still converts
+as one.
+
 ### Ragged rows are an error
 
 A row whose field count differs from the header's is refused, which matches
