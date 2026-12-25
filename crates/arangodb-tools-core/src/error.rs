@@ -166,11 +166,20 @@ pub enum Error {
     AlreadyExists(String),
 
     /// A parse error in input data.
-    #[error("parse error: {message}")]
+    ///
+    /// The position is rendered into the message, because an error that says
+    /// only *what* is wrong is close to useless on an input with millions of
+    /// rows: the first thing the operator needs is where to look.
+    #[error("parse error{}: {message}", render_position(.line, .column))]
     Parse {
         /// Human-readable message.
         message: String,
-        /// 1-based line number, if known.
+        /// 1-based **physical line** in the input, if known.
+        ///
+        /// A line, not a record ordinal. Where an input has no lines to point
+        /// at — an element of a single-line JSON array, an edge document that
+        /// reached us already parsed — this stays `None` and the ordinal goes
+        /// in `message`, so "line" never names something that is not one.
         line: Option<u64>,
         /// 1-based column number, if known.
         column: Option<u64>,
@@ -187,6 +196,20 @@ pub enum Error {
     /// The operation was cancelled.
     #[error("operation cancelled")]
     Cancelled,
+}
+
+/// Renders the position of a [`Error::Parse`] for its `Display`.
+///
+/// Returns a leading-space fragment (`" at line 5, column 3"`) or an empty
+/// string, so a parse error with no known position reads exactly as it did
+/// before positions were shown.
+fn render_position(line: &Option<u64>, column: &Option<u64>) -> String {
+    match (line, column) {
+        (Some(line), Some(column)) => format!(" at line {line}, column {column}"),
+        (Some(line), None) => format!(" at line {line}"),
+        // A column without a line has nothing to anchor it to.
+        (None, _) => String::new(),
+    }
 }
 
 impl Error {

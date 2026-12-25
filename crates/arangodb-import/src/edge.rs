@@ -82,7 +82,7 @@ fn check_edge(
 ) -> Result<bool> {
     let object = document
         .as_object()
-        .ok_or_else(|| edge_error(ordinal, "edge document must be a JSON object"))?;
+        .ok_or_else(|| edge_error(ordinal, "must be a JSON object"))?;
     let from = check_endpoint(object.get("_from"), "_from", from_has_prefix, ordinal)?;
     let to = check_endpoint(object.get("_to"), "_to", to_has_prefix, ordinal)?;
     Ok(from == Endpoint::Present && to == Endpoint::Present)
@@ -106,14 +106,13 @@ fn check_endpoint(
 ) -> Result<Endpoint> {
     // A missing attribute is a mapping error — it would affect every row — so
     // it stays fatal. An empty one is per-row data, handled below.
-    let value =
-        value.ok_or_else(|| edge_error(ordinal, format!("edge document is missing '{field}'")))?;
+    let value = value.ok_or_else(|| edge_error(ordinal, format!("is missing '{field}'")))?;
     if value.is_null() {
         return Ok(Endpoint::Empty);
     }
     let text = value
         .as_str()
-        .ok_or_else(|| edge_error(ordinal, format!("edge document '{field}' must be a string")))?;
+        .ok_or_else(|| edge_error(ordinal, format!("'{field}' must be a string")))?;
     if text.is_empty() {
         // An optional foreign key with no value: this row has no edge.
         return Ok(Endpoint::Empty);
@@ -122,7 +121,7 @@ fn check_endpoint(
         return Err(edge_error(
             ordinal,
             format!(
-                "edge document '{field}' = '{text}' is not a fully-qualified document id \
+                "'{field}' = '{text}' is not a fully-qualified document id \
                  (expected 'collection/key'); configure a {field} prefix to import bare keys"
             ),
         ));
@@ -130,11 +129,16 @@ fn check_endpoint(
     Ok(Endpoint::Present)
 }
 
-/// Builds a parse error carrying the 1-based document ordinal.
+/// Builds a parse error naming the 1-based document ordinal.
+///
+/// The ordinal goes in the message, not in `line`: edges arrive here already
+/// parsed, from any input format, so there may be no line to point at. Before
+/// positions were rendered this was stored as `line` and never shown; shown,
+/// it would have claimed a line number that no file has.
 fn edge_error(ordinal: u64, message: impl Into<String>) -> Error {
     Error::Parse {
-        message: message.into(),
-        line: Some(ordinal),
+        message: format!("edge document {ordinal} {}", message.into()),
+        line: None,
         column: None,
     }
 }
@@ -262,7 +266,10 @@ mod tests {
         match err {
             Error::Parse { message, line, .. } => {
                 assert!(message.contains("_from"), "message: {message}");
-                assert_eq!(line, Some(1));
+                assert!(message.contains("edge document 1"), "message: {message}");
+                // Not a line: an edge document arrives already parsed, from
+                // any format, so there may be no line in any file to name.
+                assert_eq!(line, None);
             }
             other => panic!("expected parse error, got {other:?}"),
         }
@@ -300,6 +307,10 @@ mod tests {
         assert!(matches!(err, Error::Parse { .. }));
     }
 
+    /// The ordinal must reach the user, so it is asserted on the rendered
+    /// text. It used to be asserted on `line`, which nothing ever displayed:
+    /// the test passed while the operator was told only what was wrong, never
+    /// which document.
     #[test]
     fn reports_ordinal_of_offending_document() {
         let edges = vec![
@@ -308,9 +319,10 @@ mod tests {
             serde_json::json!({"_to": "people/e"}),
         ];
         let err = collect(edges, false, false).unwrap_err();
-        match err {
-            Error::Parse { line, .. } => assert_eq!(line, Some(3)),
-            other => panic!("expected parse error, got {other:?}"),
-        }
+        assert!(
+            err.to_string().contains("edge document 3"),
+            "must name the offending document: {err}"
+        );
+        assert!(matches!(err, Error::Parse { line: None, .. }));
     }
 }

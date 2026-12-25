@@ -114,6 +114,52 @@ document with attributes missing, and a long row discarded the surplus, neither
 visible in a count or an exit code. `--ignore-missing` restores the permissive
 behaviour where a source genuinely has optional trailing columns.
 
+### Errors name the line to look at
+
+A parse error reports the physical line of the offending row, so a failure part
+way through a large file points at somewhere you can open:
+
+```
+error: parse error at line 40317: row has 3 field(s) but the header declares 4;
+pass --ignore-missing to load it anyway (surplus fields are dropped and absent
+ones omitted)
+```
+
+The number counts lines in the file as your editor does, not rows processed:
+lines discarded by `--skip-lines` are included, a header supplied by
+`--headers-file` is not (it is not in the file), and a quoted field containing
+newlines advances the count by every line it spans.
+
+**One exception.** Blank lines are not counted. The CSV parser discards them
+without reporting that it did, so after a blank line the reported number is low
+by the number of blanks above it: with three blank lines earlier in the file,
+look three lines further down. JSONL is not affected; its blank lines are
+counted.
+
+Errors about input that has no lines to point at name the position another way
+— `edge document 12 is missing '_from'`, `invalid JSON array element 7: …` — since
+an edge document or an element of a single-line JSON array has no line of its
+own.
+
+### Blank lines are skipped
+
+A line with nothing on it is ignored rather than loaded as a row, as Python's
+`csv.DictReader` does. Extra newlines at the end of a file are therefore
+harmless rather than phantom rows.
+
+The consequence worth knowing: in a single-column file there is no way to tell
+a row holding an empty value from a separator line, so write an explicit empty
+string to load one.
+
+| Written in the CSV | Loaded as |
+|---|---|
+| an empty line | nothing — the line is skipped |
+| `""` | a row whose value is `null` |
+| a line holding only a space | a row whose value is `" "` |
+
+In a multi-column file a blank line is skipped too, rather than being refused
+as a ragged row — it carries no fields to be short of.
+
 ## CSV/TSV column reshaping
 
 A CSV dump rarely has the shape the target graph needs. These four options

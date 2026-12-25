@@ -6,6 +6,57 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
+## Unreleased
+
+### Fixed
+
+- Parse errors never said where. `Error::Parse` carried a `line` field that
+  every input reader populated and nothing ever rendered: the
+  `Display` format was `parse error: {message}`. On a multi-million-row file a
+  failure reported only what was wrong, never which row. The position is now
+  part of the message:
+
+  ```
+  error: parse error at line 40317: row has 3 field(s) but the header declares 4; ...
+  ```
+
+  Only tests read the field, so they asserted the right line number while the
+  operator was told nothing.
+
+- The line number was also wrong, which is why wiring it in required fixing it
+  first. The counter advanced once per record and was reported as a line, so it
+  matched the file only for input with no preamble, a header of its own and no
+  quoted field spanning lines. Three independent shifts are corrected:
+  `--skip-lines N` left it low by `N`; a header from `--headers-file` left it
+  high by one, that header occupying no line in the data; and a quoted field
+  containing newlines left it low by every line the field spanned.
+
+- An error about input with no lines to point at no longer claims one. An edge
+  document ordinal and a JSON array element index were both stored in `line`,
+  where rendering them would have named a line that no file has. They are named
+  in the message instead — `edge document 12 is missing '_from'`,
+  `invalid JSON array element 7: …` — and `line` now means a physical line only.
+
+- Error text no longer repeats the JSON or CSV parser's own position, which is
+  relative to the fragment it was given and contradicted the real one. A JSONL
+  error's column now includes the line's indentation.
+
+### Known limits
+
+- Blank lines are not counted toward the reported line number. The CSV parser
+  discards them without advancing its position — the `csv` crate behaves the
+  same way — so after a blank line the reported line is low by the number of
+  blanks above it. Counting them exactly would need a quote-aware scan in front
+  of the parser. JSONL is not affected. Documented in
+  `docs/cli-reference.md` and pinned by a test that will fail if the parser ever
+  starts reporting them.
+
+### Changed
+
+- Parse error text now carries an ` at line N` fragment before the colon. The
+  compatibility promise above covers the flag surface, not message text, but
+  anything grepping stderr for `parse error: ` should match `parse error` instead.
+
 ## v0.1.2 — 2026-12-19
 
 ### Fixed

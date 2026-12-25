@@ -36,9 +36,18 @@ where
             for element in completed.drain(..) {
                 index += 1;
                 let value = serde_json::from_slice::<Value>(&element).map_err(|err| {
+                    // The ordinal goes in the message rather than `line`: a
+                    // JSON array may be a single line, so "line 7" would be a
+                    // confident falsehood where "element 7" is exact.
                     Error::Parse {
-                        message: format!("invalid JSON array element: {err}"),
-                        line: Some(index),
+                        message: format!(
+                            "invalid JSON array element {index}: {} (line {}, column {} \
+                             within the element)",
+                            super::jsonl::json_reason(&err),
+                            err.line(),
+                            err.column()
+                        ),
+                        line: None,
                         column: None,
                     }
                 })?;
@@ -238,5 +247,16 @@ mod tests {
     async fn rejects_trailing_data() {
         let results = collect(b"[1,2] junk").await;
         assert!(results.last().unwrap().is_err());
+    }
+
+    /// The parser's position is relative to the element, and says so.
+    #[tokio::test]
+    async fn element_error_does_not_claim_a_line_of_the_file() {
+        let docs: Vec<_> = read(&b"[{\"a\":1},\n{\"a\": oops}]"[..]).collect().await;
+        assert_eq!(
+            docs[1].as_ref().unwrap_err().to_string(),
+            "parse error: invalid JSON array element 2: expected value \
+             (line 1, column 7 within the element)"
+        );
     }
 }

@@ -78,20 +78,44 @@ where
             .flexible(true)
             .create_reader(buffered);
 
+        // Lines already consumed before the first data row: the preamble that
+        // --skip-lines discarded, plus the header if it came from the data.
+        // A header given by --headers-file occupies no line in the file.
+        let header_in_data = external_headers.is_none();
         let headers = match external_headers {
             Some(headers) => headers,
-            None => csv.headers().await.map_err(map_csv_error)?.clone(),
+            // The header sits after the preamble, so its line is skip_lines + 1.
+            None => csv
+                .headers()
+                .await
+                .map_err(|err| header_error(err, dialect.skip_lines + 1))?
+                .clone(),
         };
 
+        // The line of the last input line accounted for so far.
+        //
+        // This used to be a record counter reported to the user as a line
+        // number, which was right only for a file with no preamble, a header
+        // of its own and no quoted field spanning lines. Each of those three
+        // shifted every error's line silently.
+        let mut line_no: u64 = dialect.skip_lines;
+        if header_in_data {
+            line_no += 1 + spanned_lines(&headers);
+        }
+
         let mut records = csv.into_records();
-        let mut row_no: u64 = 1;
         while let Some(record) = records.next().await {
-            row_no += 1;
+            // This record begins on the next line.
+            line_no += 1;
+            let row_line = line_no;
             let record = record.map_err(|err| Error::Parse {
-                message: format!("invalid delimited row: {err}"),
-                line: Some(row_no),
+                message: format!("invalid delimited row: {}", csv_reason(&err)),
+                line: Some(row_line),
                 column: None,
             })?;
+            // A quoted field may hold newlines, so a record can occupy more
+            // than one line. Account for them before the next record.
+            line_no += spanned_lines(&record);
 
             // A row whose field count differs from the header's silently
             // yields a document with attributes missing, or with surplus
@@ -106,7 +130,7 @@ where
                         record.len(),
                         headers.len()
                     ),
-                    line: Some(row_no),
+                    line: Some(row_line),
                     column: None,
                 })?;
             }
@@ -125,7 +149,7 @@ where
                     match transforms.column_type(name) {
                         // An explicit --datatype is more specific than the
                         // global --convert and overrides it either way.
-                        Some(kind) => coerce(field, kind, name, row_no)?,
+                        Some(kind) => coerce(field, kind, name, row_line)?,
                         None if dialect.convert => infer_scalar(field),
                         None => Value::String(field.to_owned()),
                     }
@@ -161,13 +185,13 @@ where
 /// unexpectedly empty required field is recorded rather than flagged — a
 /// deliberate trade, since the alternative (arangoimport's) is to discard the
 /// row.
-fn coerce(field: &str, kind: ColumnType, column: &str, row: u64) -> Result<Value, Error> {
+fn coerce(field: &str, kind: ColumnType, column: &str, line: u64) -> Result<Value, Error> {
     let bad = |expected: &str| Error::Parse {
         message: format!(
             "column '{column}' value '{field}' is not a valid {expected} \
              (requested by --datatype {column}={expected})"
         ),
-        line: Some(row),
+        line: Some(line),
         column: None,
     };
     match kind {
@@ -198,7 +222,7 @@ fn coerce(field: &str, kind: ColumnType, column: &str, row: u64) -> Result<Value
                          numeric form exists; use --datatype {column}=string to keep it as \
                          written."
                     ),
-                    line: Some(row),
+                    line: Some(line),
                     column: None,
                 });
             }
@@ -242,12 +266,42 @@ async fn parse_header_line(
 }
 
 /// Maps a CSV error encountered while reading headers into a parse error.
-fn map_csv_error(err: csv_async::Error) -> Error {
+///
+/// Takes the header's line rather than assuming 1: with `--skip-lines` the
+/// header sits further down the file.
+fn header_error(err: csv_async::Error, line: u64) -> Error {
     Error::Parse {
-        message: format!("invalid delimited header: {err}"),
-        line: Some(1),
+        message: format!("invalid delimited header: {}", csv_reason(&err)),
+        line: Some(line),
         column: None,
     }
+}
+
+/// The reason for a CSV error, without the parser's own position.
+///
+/// The parser starts counting after any skipped preamble, so its line would
+/// contradict the one we report.
+fn csv_reason(err: &csv_async::Error) -> String {
+    match err.kind() {
+        csv_async::ErrorKind::Utf8 { err, .. } => err.to_string(),
+        _ => err.to_string(),
+    }
+}
+
+/// Counts the *extra* input lines a record occupies beyond its first.
+///
+/// A quoted field may contain newlines, which are preserved verbatim in the
+/// parsed field (`\r\n` included, where only the `\n` is counted), so the
+/// record's own text is an exact measure of how many lines it spanned.
+///
+/// Blank lines are **not** accounted for anywhere: the CSV parser discards
+/// them without advancing its own position, so they are invisible from here.
+/// See `docs/cli-reference.md` on blank lines.
+fn spanned_lines(record: &csv_async::StringRecord) -> u64 {
+    record
+        .iter()
+        .map(|field| field.matches('\n').count() as u64)
+        .sum()
 }
 
 /// Converts a raw field into a JSON scalar, preserving ambiguous tokens as
@@ -827,5 +881,124 @@ mod tests {
         let row = docs[0].as_ref().unwrap();
         assert_eq!(row["a"], 1);
         assert_eq!(row["b"], 2);
+    }
+
+    /// Parse errors must name the line the operator will find the bad row on.
+    ///
+    /// `row_no` was a record counter rendered to the user as a line number,
+    /// and the `line` field was never displayed, so the drift was invisible:
+    /// every case below reported line 3. A preamble, an external header and a
+    /// quoted field spanning lines each shifted it independently.
+    #[test]
+    fn parse_errors_report_the_true_physical_line() {
+        // Each input's LAST line is a ragged row; `want` is its true line.
+        let cases: &[(&str, &'static str, u64, DelimitedOptions)] = &[
+            (
+                "no preamble, header in data",
+                "a,b\n1,x\n2\n",
+                3,
+                DelimitedOptions::default(),
+            ),
+            (
+                "--skip-lines moves the header down the file",
+                "junk\njunk\na,b\n1,x\n2\n",
+                5,
+                DelimitedOptions {
+                    skip_lines: 2,
+                    ..DelimitedOptions::default()
+                },
+            ),
+            (
+                "an external header occupies no line in the data",
+                "1,x\n2\n",
+                2,
+                DelimitedOptions {
+                    header_line: Some("a,b".to_string()),
+                    ..DelimitedOptions::default()
+                },
+            ),
+            (
+                "a quoted field spanning lines advances the count",
+                "a,b\n1,\"x\ny\"\n2\n",
+                4,
+                DelimitedOptions::default(),
+            ),
+            (
+                "two quoted newlines advance it by two",
+                "a,b\n1,\"x\ny\nz\"\n2\n",
+                5,
+                DelimitedOptions::default(),
+            ),
+        ];
+
+        for (label, input, want, dialect) in cases {
+            let reported = read_dialect(input, dialect.clone())
+                .into_iter()
+                .find_map(|r| match r {
+                    Err(Error::Parse { line, .. }) => line,
+                    _ => None,
+                });
+            assert_eq!(reported, Some(*want), "{label}");
+        }
+    }
+
+    /// The position reaches the user, which is the whole point: it was
+    /// computed at every call site and rendered at none.
+    #[test]
+    fn the_reported_line_is_visible_in_the_error_text() {
+        let err = read_dialect("a,b\n1,x\n2\n", DelimitedOptions::default())
+            .into_iter()
+            .find_map(Result::err)
+            .expect("the ragged row is an error");
+        assert!(
+            err.to_string().contains("at line 3"),
+            "the operator must be told where to look: {err}"
+        );
+    }
+
+    /// An undecodable row names one line, the file's, not also the parser's.
+    #[test]
+    fn undecodable_text_names_only_the_line_in_the_file() {
+        for (input, want) in [
+            (&b"junk\njunk\na,b\n1,x\n2,\xff\n"[..], "at line 5:"),
+            (&b"junk\njunk\na,\xff\n1,x\n"[..], "at line 3:"),
+        ] {
+            let dialect = DelimitedOptions {
+                skip_lines: 2,
+                ..DelimitedOptions::default()
+            };
+            let text = futures::executor::block_on(async {
+                read(input, b',', ColumnTransforms::default(), dialect)
+                    .collect::<Vec<_>>()
+                    .await
+            })
+            .into_iter()
+            .find_map(Result::err)
+            .expect("invalid UTF-8 is an error")
+            .to_string();
+            assert!(text.contains(want), "{text}");
+            assert_eq!(text.matches("line ").count(), 1, "one position: {text}");
+        }
+    }
+
+    /// A blank line is discarded by the CSV parser without advancing its
+    /// position, so it is invisible to us and the lines after one are
+    /// reported low by the number of blanks above them.
+    ///
+    /// This is pinned rather than fixed: counting blanks exactly would need a
+    /// quote-aware scan of our own in front of the parser.
+    /// `docs/cli-reference.md` documents the limit. If a
+    /// future csv-async advances its position over blank lines, this test
+    /// fails and the limitation can be dropped.
+    #[test]
+    fn blank_lines_are_not_counted_and_the_limit_is_known() {
+        let reported = read_dialect("a,b\n1,x\n\n2\n", DelimitedOptions::default())
+            .into_iter()
+            .find_map(|r| match r {
+                Err(Error::Parse { line, .. }) => line,
+                _ => None,
+            });
+        // The ragged row is truly on line 4; the blank line above is not seen.
+        assert_eq!(reported, Some(3), "known: blank lines are not counted");
     }
 }

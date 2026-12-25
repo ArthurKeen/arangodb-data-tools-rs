@@ -28,10 +28,15 @@ where
             if trimmed.is_empty() {
                 continue;
             }
-            let value = serde_json::from_slice::<Value>(trimmed).map_err(|err| Error::Parse {
-                message: format!("invalid JSON: {err}"),
-                line: Some(line_no),
-                column: Some(err.column() as u64),
+            let value = serde_json::from_slice::<Value>(trimmed).map_err(|err| {
+                // The parser saw the trimmed text; indentation still counts
+                // toward the column in the file.
+                let indent = line.iter().take_while(|b| b.is_ascii_whitespace()).count();
+                Error::Parse {
+                    message: format!("invalid JSON: {}", json_reason(&err)),
+                    line: Some(line_no),
+                    column: Some((indent + err.column()) as u64),
+                }
             })?;
             yield value;
         }
@@ -39,6 +44,19 @@ where
 }
 
 /// Trims leading and trailing ASCII whitespace (including `\r` and `\n`).
+/// The reason for a JSON error, without serde_json's own position suffix.
+///
+/// serde_json counts from the start of the slice it was given, so its "line 1"
+/// is not a line of the input and would contradict the position we report.
+pub(super) fn json_reason(err: &serde_json::Error) -> String {
+    let text = err.to_string();
+    let suffix = format!(" at line {} column {}", err.line(), err.column());
+    match text.strip_suffix(&suffix) {
+        Some(reason) => reason.to_owned(),
+        None => text,
+    }
+}
+
 fn trim_ascii(bytes: &[u8]) -> &[u8] {
     let start = bytes.iter().position(|b| !b.is_ascii_whitespace());
     let Some(start) = start else {
@@ -83,6 +101,17 @@ mod tests {
             Error::Parse { line, .. } => assert_eq!(*line, Some(2)),
             other => panic!("expected parse error, got {other:?}"),
         }
+    }
+
+    /// One position per error, and it is the position in the file: blank lines
+    /// are counted and indentation is part of the column.
+    #[tokio::test]
+    async fn error_text_names_one_position_in_the_file() {
+        let docs = collect(b"{\"a\":1}\n\n    {\"a\": oops}\n").await;
+        assert_eq!(
+            docs[1].as_ref().unwrap_err().to_string(),
+            "parse error at line 3, column 11: invalid JSON: expected value"
+        );
     }
 
     #[tokio::test]
