@@ -570,6 +570,17 @@ impl ArangoClient {
         }
     }
 
+    /// Removes every document from a collection, keeping its indexes and
+    /// properties.
+    ///
+    /// # Errors
+    /// Returns an error if the collection does not exist or the request fails.
+    pub async fn truncate_collection(&self, name: &str) -> Result<()> {
+        let path = format!("/_api/collection/{name}/truncate");
+        self.execute(Method::PUT, &path, None).await?;
+        Ok(())
+    }
+
     /// Drops a collection.
     ///
     /// # Errors

@@ -61,7 +61,9 @@ pub(crate) struct ImportArgs {
     #[arg(long, value_enum, default_value_t = DuplicateMode::Error)]
     pub on_duplicate: DuplicateMode,
 
-    /// Truncate the collection before importing (non-atomic; see PRD §8.2).
+    /// Empty the collection once, before the first batch. Not atomic: if the
+    /// import then fails, the old documents are gone and the load is partial.
+    /// Resuming from a checkpoint does not empty it again.
     #[arg(long)]
     pub overwrite: bool,
 

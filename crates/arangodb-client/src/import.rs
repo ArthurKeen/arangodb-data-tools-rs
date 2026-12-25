@@ -48,9 +48,12 @@ pub struct ImportOptions {
     pub from_prefix: Option<String>,
     /// Server-side prefix applied to unqualified `_to` values (edge imports).
     pub to_prefix: Option<String>,
-    /// Truncate the collection before importing. Only meaningful on the first
-    /// request of an import, and non-atomic: a failure mid-import leaves the
-    /// collection truncated (PRD §8.2).
+    /// Truncate the collection before importing. Non-atomic: a failure
+    /// mid-import leaves the collection truncated (PRD §8.2).
+    ///
+    /// Passed to [`ArangoClient::import_documents`](crate::ArangoClient::import_documents)
+    /// this truncates on **every** call, so it is only safe there for an import
+    /// that fits in one request. The import pipeline truncates once instead.
     pub overwrite: bool,
 }
 

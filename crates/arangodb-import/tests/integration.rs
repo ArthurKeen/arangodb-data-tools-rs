@@ -170,6 +170,10 @@ struct FailAfter {
 
 #[async_trait::async_trait]
 impl BatchSender for FailAfter {
+    async fn prepare(&self) -> Result<()> {
+        self.inner.prepare().await
+    }
+
     async fn send(&self, batch: &Batch) -> Result<ImportResult> {
         let n = self.sent.fetch_add(1, Ordering::SeqCst) + 1;
         if n >= self.fail_at {
@@ -279,6 +283,123 @@ async fn resumes_an_interrupted_import_without_duplication() {
 
     client.drop_collection(collection).await.unwrap();
     let _ = tokio::fs::remove_file(&path).await;
+}
+
+// ---------------------------------------------------------------------------
+// Live `overwrite`: asserted on what the collection holds, because the
+// server's `created` total is right even when later batches delete earlier ones.
+// ---------------------------------------------------------------------------
+
+/// Opens `path` and imports it with `overwrite`, 100 documents per batch.
+async fn import_overwriting(
+    path: &Path,
+    workers: usize,
+    sender: Arc<dyn BatchSender>,
+    checkpoint: Option<CheckpointConfig>,
+) -> Result<arangodb_import::ImportSummary> {
+    let file = tokio::fs::File::open(path).await.expect("open input");
+    run_import_with_checkpoint(
+        read_documents(ImportFormat::JsonLines, file),
+        BatchConfig {
+            max_bytes: 1 << 20,
+            max_docs: 100,
+        },
+        ConcurrencyConfig {
+            workers,
+            max_in_flight_bytes: 1 << 24,
+            adaptive: false,
+        },
+        sender,
+        checkpoint,
+        None,
+    )
+    .await
+}
+
+fn overwriting_sender(client: &ArangoClient, collection: &str) -> ArangoBatchSender {
+    let mut options = ImportOptions::new(collection);
+    options.overwrite = true;
+    ArangoBatchSender::new(client.clone(), options)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn overwrite_replaces_old_documents_and_keeps_every_batch() {
+    let Some(client) = live_client() else {
+        eprintln!("ARANGO_ENDPOINT not set; skipping live overwrite test");
+        return;
+    };
+    let collection = "arangox_it_overwrite";
+    let _ = client.drop_collection(collection).await;
+    client
+        .ensure_collection(collection, CollectionKind::Document)
+        .await
+        .expect("create collection");
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("old.jsonl"), dir.path().join("new.jsonl"));
+    write_jsonl(&old, 900).await;
+    write_jsonl(&new, 500).await;
+
+    // 900 documents first, so any left behind push the later count past 500.
+    for workers in [1, 4] {
+        for (path, want) in [(&old, 900), (&new, 500)] {
+            let sender = Arc::new(overwriting_sender(&client, collection));
+            let summary = import_overwriting(path, workers, sender, None)
+                .await
+                .expect("import succeeds");
+            assert_eq!(summary.created, want, "{workers} worker(s)");
+            assert_eq!(
+                client.collection_count(collection).await.unwrap(),
+                want,
+                "stored documents with {workers} worker(s)"
+            );
+        }
+    }
+
+    // Input that is bad from the first row must not empty the collection.
+    let bad = dir.path().join("bad.jsonl");
+    tokio::fs::write(&bad, "not json\n").await.unwrap();
+    let sender = Arc::new(overwriting_sender(&client, collection));
+    import_overwriting(&bad, 2, sender, None).await.unwrap_err();
+    assert_eq!(client.collection_count(collection).await.unwrap(), 500);
+
+    client.drop_collection(collection).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resuming_an_overwrite_keeps_the_committed_batches() {
+    let Some(client) = live_client() else {
+        eprintln!("ARANGO_ENDPOINT not set; skipping live overwrite resume test");
+        return;
+    };
+    let collection = "arangox_it_overwrite_resume";
+    let _ = client.drop_collection(collection).await;
+    client
+        .ensure_collection(collection, CollectionKind::Document)
+        .await
+        .expect("create collection");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("in.jsonl");
+    write_jsonl(&path, 500).await;
+    let store: Arc<dyn ObjectStore> = Arc::new(LocalFileSystem::new(dir.path()));
+    let checkpoint = CheckpointConfig::new(store, ObjectPath::new("import.progress.json"));
+
+    let failing = Arc::new(FailAfter {
+        inner: overwriting_sender(&client, collection),
+        sent: AtomicUsize::new(0),
+        fail_at: 3,
+    });
+    import_overwriting(&path, 1, failing, Some(checkpoint.clone()))
+        .await
+        .expect_err("the interrupted run must surface an error");
+    assert_eq!(client.collection_count(collection).await.unwrap(), 200);
+
+    let sender = Arc::new(overwriting_sender(&client, collection));
+    import_overwriting(&path, 1, sender, Some(checkpoint))
+        .await
+        .expect("resumed import succeeds");
+    assert_eq!(client.collection_count(collection).await.unwrap(), 500);
+
+    client.drop_collection(collection).await.unwrap();
 }
 
 /// Writes `docs` JSONL records (`{"_key":"k<i>","v":<i>}`) to `path`.

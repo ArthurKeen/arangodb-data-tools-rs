@@ -37,27 +37,58 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
 /// real implementation is [`ArangoBatchSender`].
 #[async_trait]
 pub trait BatchSender: Send + Sync + 'static {
+    /// Prepares the destination for a new import.
+    ///
+    /// The pipeline calls this once, and waits for it, before handing the first
+    /// batch to any worker. It is not called when the input yields no batch, nor
+    /// when a checkpoint shows that earlier batches are already committed.
+    ///
+    /// A sender that wraps another must forward this call.
+    async fn prepare(&self) -> Result<()> {
+        Ok(())
+    }
+
     /// Sends `batch`, returning the server's statistics for it.
     async fn send(&self, batch: &Batch) -> Result<ImportResult>;
 }
 
 /// A [`BatchSender`] that posts batches to `/_api/import`.
+///
+/// With [`ImportOptions::overwrite`] the collection is truncated by
+/// [`prepare`](BatchSender::prepare), never by a batch: batches are sent
+/// concurrently, so one that truncates can delete what another has loaded.
 #[derive(Debug, Clone)]
 pub struct ArangoBatchSender {
     client: ArangoClient,
+    /// Per-request options; `overwrite` is always false here.
     options: ImportOptions,
+    truncate_first: bool,
 }
 
 impl ArangoBatchSender {
     /// Creates a sender importing into the collection named in `options`.
     #[must_use]
-    pub fn new(client: ArangoClient, options: ImportOptions) -> Self {
-        Self { client, options }
+    pub fn new(client: ArangoClient, mut options: ImportOptions) -> Self {
+        let truncate_first = std::mem::take(&mut options.overwrite);
+        Self {
+            client,
+            options,
+            truncate_first,
+        }
     }
 }
 
 #[async_trait]
 impl BatchSender for ArangoBatchSender {
+    async fn prepare(&self) -> Result<()> {
+        if self.truncate_first {
+            self.client
+                .truncate_collection(&self.options.collection)
+                .await?;
+        }
+        Ok(())
+    }
+
     async fn send(&self, batch: &Batch) -> Result<ImportResult> {
         self.client
             .import_documents(&self.options, batch.body.clone())
@@ -427,6 +458,12 @@ where
             if batch.index <= resume_from {
                 continue;
             }
+            // Batch 1 gets here only on a fresh import. Preparing now, rather
+            // than before reading, means input that is empty or unreadable from
+            // the start leaves the destination as it was.
+            if batch.index == 1 {
+                sender.prepare().await?;
+            }
             let permits = permits_for(batch.byte_len(), cap);
             let Ok(permit) = Arc::clone(&semaphore).acquire_many_owned(permits).await else {
                 break; // Semaphore closed; unreachable, but never spin.
@@ -734,14 +771,28 @@ mod tests {
 
     use arangodb_storage::LocalFileSystem;
 
-    /// Records the indices of every batch it is asked to send, in order.
+    /// Records the indices of every batch it is asked to send, in order, and
+    /// how many had been sent at each `prepare` call.
     #[derive(Default)]
     struct RecordingSender {
         indices: std::sync::Mutex<Vec<u64>>,
+        prepared_after: std::sync::Mutex<Vec<usize>>,
+        fail_prepare: bool,
     }
 
     #[async_trait]
     impl BatchSender for RecordingSender {
+        async fn prepare(&self) -> Result<()> {
+            // Long enough that a worker not waiting for this would send first.
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let sent = self.indices.lock().unwrap().len();
+            self.prepared_after.lock().unwrap().push(sent);
+            if self.fail_prepare {
+                return Err(Error::connection("injected prepare failure"));
+            }
+            Ok(())
+        }
+
         async fn send(&self, batch: &Batch) -> Result<ImportResult> {
             self.indices.lock().unwrap().push(batch.index);
             Ok(ImportResult {
@@ -762,6 +813,60 @@ mod tests {
             // Persist on every advance so tests do not depend on timing.
             persist_interval: Duration::from_millis(0),
         }
+    }
+
+    #[tokio::test]
+    async fn prepares_once_before_any_batch() {
+        let recorder = Arc::new(RecordingSender::default());
+        run_import(
+            doc_stream(50),
+            batches(1 << 20, 10),
+            concurrency(4, 1 << 20),
+            Arc::clone(&recorder) as Arc<dyn BatchSender>,
+        )
+        .await
+        .unwrap();
+        assert_eq!(*recorder.prepared_after.lock().unwrap(), vec![0]);
+        assert_eq!(recorder.indices.lock().unwrap().len(), 5);
+    }
+
+    #[tokio::test]
+    async fn sends_nothing_when_prepare_fails() {
+        let recorder = Arc::new(RecordingSender {
+            fail_prepare: true,
+            ..RecordingSender::default()
+        });
+        run_import(
+            doc_stream(50),
+            batches(1 << 20, 10),
+            concurrency(4, 1 << 20),
+            Arc::clone(&recorder) as Arc<dyn BatchSender>,
+        )
+        .await
+        .unwrap_err();
+        assert!(recorder.indices.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn does_not_prepare_for_input_with_no_batch() {
+        let recorder = Arc::new(RecordingSender::default());
+        run_import(
+            doc_stream(0),
+            batches(1 << 20, 10),
+            concurrency(2, 1 << 20),
+            Arc::clone(&recorder) as Arc<dyn BatchSender>,
+        )
+        .await
+        .unwrap();
+        run_import(
+            futures::stream::iter([Err(Error::parse("bad first row"))]),
+            batches(1 << 20, 10),
+            concurrency(2, 1 << 20),
+            Arc::clone(&recorder) as Arc<dyn BatchSender>,
+        )
+        .await
+        .unwrap_err();
+        assert!(recorder.prepared_after.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -821,6 +926,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(recorder.indices.lock().unwrap().clone(), vec![4, 5]);
+        // Preparing again would truncate the three batches already loaded.
+        assert!(recorder.prepared_after.lock().unwrap().is_empty());
         assert_eq!(summary.batches, 2);
 
         let checkpoint = load_checkpoint(store.as_ref(), &path)

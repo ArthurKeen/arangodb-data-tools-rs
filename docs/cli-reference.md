@@ -300,13 +300,26 @@ Bulk-import CSV, TSV, JSON, or JSONL into a collection.
 | `--create-collection` | off | Create the collection if missing. |
 | `--edge` | off | Treat as an edge collection. |
 | `--on-duplicate` | `error` | `error`/`update`/`replace`/`ignore`. |
-| `--overwrite` | off | Truncate before importing (non-atomic). |
+| `--overwrite` | off | Empty the collection once, before the first batch (see below). |
 | `--from-collection-prefix` / `--to-collection-prefix` | — | Prefix for unqualified `_from`/`_to` (edges). |
 | `--batch-size-bytes` / `--max-docs` | tuned | Batch limits. |
 | `--threads` | auto | Concurrent sender workers. |
 | `--max-in-flight-bytes` | tuned | Global cap on buffered bytes in flight. |
 | `--no-adaptive` | off | Disable the rate-limit-aware concurrency governor. |
 | `--checkpoint URI` | — | Enable resumable import (see [resume.md](resume.md)). |
+
+### What `--overwrite` does, and when
+
+The collection is emptied once, just before the first batch is sent. Its indexes
+and properties are kept.
+
+- **It is not atomic.** If the import fails after that point, the old documents
+  are gone and the collection holds only what was loaded so far.
+- **Nothing is deleted if no batch is ever ready to send.** Empty input, or
+  input with an error in its first batch, leaves the collection as it was.
+- **Resuming does not empty it again.** With `--checkpoint`, a re-run that finds
+  committed batches keeps them and continues. To start over, delete the
+  checkpoint first.
 
 ## `arangox export`
 

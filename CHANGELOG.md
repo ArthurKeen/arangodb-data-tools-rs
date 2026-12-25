@@ -6,6 +6,30 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
+## v0.1.4 — 2026-12-25
+
+### Fixed
+
+- **Data loss:** `import --overwrite` emptied the collection before every batch
+  instead of once, so an import larger than one batch (4 MiB or 100,000
+  documents by default) kept only the last batch to arrive. It still reported
+  every document as created and exited 0. The collection is now emptied once,
+  before any batch is sent, and not again when resuming from a checkpoint.
+
+  Every earlier release is affected, as is `overwrite=True` in the Python
+  binding. If you loaded more than one batch with `--overwrite`, compare the
+  collection's document count with the source, and re-import if it is short.
+
+  Reported in
+  [#1](https://github.com/arango-solutions-org/arangodb-data-tools-rs/issues/1).
+
+### Added
+
+- Library: `ArangoClient::truncate_collection`, and `BatchSender::prepare`, which
+  the import pipeline calls once before the first batch. It does nothing by
+  default. A sender that wraps `ArangoBatchSender` must forward it, or
+  `overwrite` will have no effect.
+
 ## v0.1.3 — 2026-12-25
 
 ### Fixed
