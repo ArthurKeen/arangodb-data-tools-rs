@@ -19,7 +19,7 @@ members = [
 exclude = ["bindings/python"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 rust-version = "1.74"
 license = "MIT"
@@ -45,14 +45,14 @@ all = { level = "warn", priority = -1 }
 # Internal crates. Both `path` (for in-workspace builds) and `version` (so the
 # crates are publishable to crates.io, where the path is dropped) are declared
 # here and inherited by members with `dep.workspace = true`.
-arangodb-tools-core = { version = "0.1.2", path = "crates/arangodb-tools-core" }
-arangodb-client = { version = "0.1.2", path = "crates/arangodb-client" }
-arangodb-storage = { version = "0.1.2", path = "crates/arangodb-storage" }
-arangodb-import = { version = "0.1.2", path = "crates/arangodb-import" }
-arangodb-export = { version = "0.1.2", path = "crates/arangodb-export" }
-arangodb-dump = { version = "0.1.2", path = "crates/arangodb-dump" }
-arangodb-restore = { version = "0.1.2", path = "crates/arangodb-restore" }
-arangodb-rdf = { version = "0.1.2", path = "crates/arangodb-rdf" }
+arangodb-tools-core = { version = "0.1.3", path = "crates/arangodb-tools-core" }
+arangodb-client = { version = "0.1.3", path = "crates/arangodb-client" }
+arangodb-storage = { version = "0.1.3", path = "crates/arangodb-storage" }
+arangodb-import = { version = "0.1.3", path = "crates/arangodb-import" }
+arangodb-export = { version = "0.1.3", path = "crates/arangodb-export" }
+arangodb-dump = { version = "0.1.3", path = "crates/arangodb-dump" }
+arangodb-restore = { version = "0.1.3", path = "crates/arangodb-restore" }
+arangodb-rdf = { version = "0.1.3", path = "crates/arangodb-rdf" }
 
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

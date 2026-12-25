@@ -6,7 +6,7 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
-## Unreleased
+## v0.1.3 — 2026-12-25
 
 ### Fixed
 
