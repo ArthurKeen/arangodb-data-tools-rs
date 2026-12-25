@@ -78,5 +78,5 @@ today:
 
 ## Links
 
-Repository: [github.com/arango-solutions/arangodb-data-tools-rs](https://github.com/arango-solutions/arangodb-data-tools-rs)
+Repository: [github.com/arango-solutions-org/arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs)
 Graded health and full gap analysis: [`docs/scorecard.md`](scorecard.md)

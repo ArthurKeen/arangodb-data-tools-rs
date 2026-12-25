@@ -152,7 +152,7 @@ P0 and P1 are what stand between this and a defensible `v0.1.0` alpha tag.
 ## Links
 
 **Repository**
-github.com/arango-solutions/arangodb-data-tools-rs
+github.com/arango-solutions-org/arangodb-data-tools-rs
 
 **Graded audit** — `docs/scorecard.md`
 **Status and sequencing** — `PROJECT_STATUS_SUMMARY.md`

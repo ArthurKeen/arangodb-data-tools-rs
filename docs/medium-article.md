@@ -140,6 +140,6 @@ tracking ID" is a disclosure.
 ---
 
 `arangodb-data-tools-rs` is pre-alpha and developed in the open:
-[github.com/arango-solutions/arangodb-data-tools-rs](https://github.com/arango-solutions/arangodb-data-tools-rs).
+[github.com/arango-solutions-org/arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs).
 The full graded audit, including every open gap, lives in
-[`docs/scorecard.md`](https://github.com/arango-solutions/arangodb-data-tools-rs/blob/main/docs/scorecard.md).
+[`docs/scorecard.md`](https://github.com/arango-solutions-org/arangodb-data-tools-rs/blob/main/docs/scorecard.md).
