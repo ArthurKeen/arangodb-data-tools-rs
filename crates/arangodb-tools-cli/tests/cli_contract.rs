@@ -145,3 +145,24 @@ fn an_unset_credential_variable_names_the_variable() {
         "error must name the missing variable:\n{text}"
     );
 }
+
+/// A CSV-only option on JSON input would otherwise be ignored without a word,
+/// leaving the user believing the markers in the file had been handled.
+#[test]
+fn null_value_is_refused_for_input_that_is_not_delimited() {
+    let input = temp_output("null-value.jsonl");
+    std::fs::write(&input, "{\"a\":\"\\\\N\"}\n").expect("fixture written");
+    let (text, ok) = run(&[
+        "import",
+        "--collection",
+        "c",
+        "--input",
+        input.as_str(),
+        "--null-value",
+        "\\N",
+    ]);
+    let _ = std::fs::remove_file(&input);
+    assert!(!ok, "must fail:\n{text}");
+    assert!(text.contains("--null-value"), "names the flag:\n{text}");
+    assert!(text.contains("CSV/TSV input only"), "says why:\n{text}");
+}

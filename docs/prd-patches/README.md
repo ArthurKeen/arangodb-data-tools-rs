@@ -13,6 +13,7 @@ mirror rather than the only record.
 | [REQ-110-output-format.md](REQ-110-output-format.md) | REQ-110 / §13.1 | wrong-signature | **accepted**, applied 2026-10-05 (`643d6b8`) |
 | [NEW-jwt-authentication.md](NEW-jwt-authentication.md) | new (§8.1, §13.1, §16.2) | new-requirement | **accepted**, applied 2026-10-05 (`8614b12`) |
 | [NEW-ifc-import.md](NEW-ifc-import.md) | new (§8.8, Milestone 8) | new-requirement | **proposed** 2026-12-16 — not applied, awaiting review |
+| [NEW-null-value.md](NEW-null-value.md) | new (§8.2, §13.2) | new-requirement | **accepted**, applied 2026-12-28 |
 
 [sync-2026-10-05.md](sync-2026-10-05.md) records the deferred audit that
 accompanied the first two. It is closed: all three of its actions are done,

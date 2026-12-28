@@ -78,6 +78,16 @@ pub(crate) struct ImportArgs {
     #[arg(long, value_name = "BOOL", default_value_t = true, action = clap::ArgAction::Set)]
     pub convert: bool,
 
+    /// Text that stands for NULL in CSV/TSV, such as `\N` or `NULL`.
+    ///
+    /// A field exactly equal to it is stored as null in every column, whatever
+    /// its `--datatype`. Pick text that never occurs as real data: a quoted
+    /// field with the same text is null too. Quote it for the shell, since an
+    /// unquoted `\N` reaches this tool as `N`. An empty string (`''`) makes
+    /// every empty field null.
+    #[arg(long, value_name = "TEXT")]
+    pub null_value: Option<String>,
+
     /// Field separator for CSV/TSV. Defaults to `,` for CSV and a tab for TSV.
     ///
     /// One character, or an escape: `\t`, `\n`, `\r`, `\\`, `\0`.
@@ -372,12 +382,13 @@ async fn build_dialect(args: &ImportArgs, format: ImportFormat) -> Result<Delimi
         || args.skip_lines > 0
         || args.headers_file.is_some()
         || args.ignore_missing
+        || args.null_value.is_some()
         || !args.convert;
     if given && !delimited {
         return Err(Error::config(
-            "--convert, --separator, --quote, --backslash-escape, --skip-lines, \
-             --headers-file and --ignore-missing apply to CSV/TSV input only; JSON \
-             and JSONL documents carry their own structure",
+            "--convert, --null-value, --separator, --quote, --backslash-escape, \
+             --skip-lines, --headers-file and --ignore-missing apply to CSV/TSV input \
+             only; JSON and JSONL documents carry their own structure",
         ));
     }
 
@@ -419,6 +430,7 @@ async fn build_dialect(args: &ImportArgs, format: ImportFormat) -> Result<Delimi
         header_line,
         ignore_missing: args.ignore_missing,
         convert: args.convert,
+        null_value: args.null_value.clone(),
     })
 }
 

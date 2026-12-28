@@ -54,6 +54,7 @@ fixtures through both tools and comparing what landed.
 | Option | Default | Effect |
 | --- | --- | --- |
 | `--convert BOOL` | `true` | Detect `null`/`true`/`false`/numbers. `false` keeps every field as text. |
+| `--null-value TEXT` | — | Store a field equal to TEXT as null, in every column (see below). Not an `arangoimport` option. |
 | `--separator CHAR` | `,` csv, tab tsv | Field separator. Takes `\t`, `\n`, `\r`, `\\`, `\0`. |
 | `--quote CHAR` | `"` | Quote character. |
 | `--backslash-escape` | off | Escape quotes with `\` rather than `""`. |
@@ -78,6 +79,46 @@ because `5551234` does not equal `"5551234"`. `--convert false` loads the whole
 file as text, which is what you want whenever identifiers must compare exactly.
 `--datatype` is more specific and still overrides it per column, so one numeric
 column can be typed while the rest stay text.
+
+### Telling NULL from an empty string: `--null-value`
+
+A nullable text column has no exact setting without a marker. Detection turns
+the text `true` into a boolean, and `--datatype COLUMN=string` turns a NULL into
+`""`. If the file marks its NULLs, say how:
+
+```bash
+psql -c "COPY people TO STDOUT WITH (FORMAT csv, HEADER, NULL '__NULL__')" > people.csv
+arangox import --collection people --input people.csv --create-collection \
+  --translate id=_key --datatype zip=string --null-value __NULL__
+```
+
+| Field | `--datatype zip=string` alone | with `--null-value __NULL__` |
+| --- | --- | --- |
+| `00789` | `"00789"` | `"00789"` |
+| `true` | `"true"` | `"true"` |
+| *(empty)* | `""` | `""` |
+| `__NULL__` | `"__NULL__"` | `null` |
+
+- **It applies to every column**, whatever `--datatype` or `--convert` say. Only
+  the marker is affected; every other field, an empty one included, loads as it
+  would without the option.
+- **The whole field must match exactly.** Case and spaces count.
+- **Choose text that never occurs as data.** Quotes are removed before the
+  comparison, so `"\N"` and `\N` are the same. PostgreSQL's CSV format quotes a
+  real value that equals the marker to keep it apart; here it would be stored as
+  null.
+- **Quote the marker for the shell.** `--null-value '\N'` works, but an unquoted
+  `\N` arrives as `N` and would turn every real `N` into null.
+- **An edge row whose `_from` or `_to` is the marker is skipped** and counted in
+  `skipped_no_edge`, as an empty endpoint is. A `_key` that is the marker is
+  rejected by the server, as an empty one is.
+- **In a `--merge-attributes` template** the marker contributes nothing, as an
+  empty field does.
+- **With `--backslash-escape`**, an unquoted `\N` matches, which is how MySQL
+  writes NULL. A quoted `"\N"` has already been unescaped to `N` and does not.
+- **An empty marker (`--null-value ''`)** makes every empty field null, even in a
+  string column. A quoted `""` becomes null too.
+- **A marker that starts with `-`** needs the `=` form: `--null-value=-999`.
 
 ### Large whole numbers keep every digit
 

@@ -6,6 +6,21 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
+## Unreleased
+
+### Added
+
+- `import --null-value TEXT` for CSV/TSV: a field exactly equal to TEXT, such as
+  `\N`, is stored as null in every column, whatever its `--datatype`. Together
+  with `--datatype COLUMN=string` it loads a nullable text column exactly, which
+  no combination of options could do before. The marker is compared after quotes
+  are removed, so pick text that never occurs as data.
+
+  Requested in
+  [#3](https://github.com/ArthurKeen/arangodb-data-tools-rs/issues/3).
+- Library: `DelimitedOptions::null_value`. Code that builds the struct without
+  `..Default::default()` needs the new field.
+
 ## v0.1.4 — 2026-12-25
 
 ### Fixed

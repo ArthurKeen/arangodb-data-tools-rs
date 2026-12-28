@@ -12,6 +12,9 @@
 //! `12345` sent as a JSON number is rejected by the server with "illegal
 //! document key", so inferring it would make an ordinary CSV unloadable.
 //!
+//! A field equal to the configured NULL marker is `null` before any of that is
+//! considered, in every column including the reserved ones.
+//!
 //! Columns can additionally be reshaped during the load (see
 //! [`super::columns`]), in the order `arangoimport` uses: infer, then merge,
 //! then rename, then remove.
@@ -141,7 +144,13 @@ where
             let mut source = serde_json::Map::with_capacity(headers.len());
             for (name, field) in headers.iter().zip(record.iter()) {
                 let target = transforms.target_name(name);
-                let value = if is_reserved_string_field(target) {
+                let value = if dialect.is_null_marker(field) {
+                    // Checked first: the marker says there is no value, so
+                    // there is nothing to type. That holds for the reserved
+                    // attributes too, where a null endpoint is a row with no
+                    // edge and a null `_key` is refused by the server.
+                    Value::Null
+                } else if is_reserved_string_field(target) {
                     // Reserved attributes take raw text, never an inferred
                     // number: the server refuses a numeric `_key`.
                     Value::String(field.to_owned())
@@ -590,6 +599,197 @@ mod tests {
             Value::String("7".into()),
             "the rest stay text"
         );
+    }
+
+    /// Reads with a NULL marker and column reshaping together.
+    fn read_marked(
+        input: &'static str,
+        marker: &str,
+        dialect: DelimitedOptions,
+        (datatypes, translations, merges): (&[&str], &[&str], &[&str]),
+    ) -> Vec<Result<Value, Error>> {
+        let owned = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        let transforms =
+            ColumnTransforms::new(&owned(datatypes), &owned(translations), &owned(merges), &[])
+                .expect("valid transforms");
+        let dialect = DelimitedOptions {
+            null_value: Some(marker.to_string()),
+            ..dialect
+        };
+        futures::executor::block_on(async {
+            read(input.as_bytes(), b',', transforms, dialect)
+                .collect::<Vec<_>>()
+                .await
+        })
+    }
+
+    fn column(rows: Vec<Result<Value, Error>>, name: &str) -> Vec<Value> {
+        rows.into_iter()
+            .map(|r| r.expect("row parses")[name].clone())
+            .collect()
+    }
+
+    /// The case the option exists for: a nullable text column loads exactly.
+    /// Without a marker each setting gets one kind of value wrong.
+    #[test]
+    fn null_value_makes_a_nullable_text_column_exact() {
+        let input = "id,zip\n1,00789\n2,\n3,\\N\n4,\"\"\n5,true\n6,null\n";
+        let got = column(
+            read_marked(
+                input,
+                "\\N",
+                DelimitedOptions::default(),
+                (&["zip=string"], &[], &[]),
+            ),
+            "zip",
+        );
+        let text = |s: &str| Value::String(s.into());
+        assert_eq!(
+            got,
+            vec![
+                text("00789"),
+                text(""),
+                Value::Null,
+                text(""),
+                text("true"),
+                text("null"),
+            ],
+            "only the marker is null; everything else keeps its text"
+        );
+    }
+
+    /// The marker outranks every way a column can be typed.
+    #[test]
+    fn null_value_applies_whatever_the_column_type() {
+        for datatype in ["v=string", "v=number", "v=boolean"] {
+            let rows = read_marked(
+                "k,v\na,NULL\n",
+                "NULL",
+                DelimitedOptions::default(),
+                (&[datatype], &[], &[]),
+            );
+            assert_eq!(column(rows, "v"), vec![Value::Null], "{datatype}");
+        }
+        for convert in [true, false] {
+            let dialect = DelimitedOptions {
+                convert,
+                ..DelimitedOptions::default()
+            };
+            let rows = read_marked("k,v\na,NULL\nb,x\n", "NULL", dialect, (&[], &[], &[]));
+            assert_eq!(
+                column(rows, "v"),
+                vec![Value::Null, Value::String("x".into())],
+                "convert={convert}"
+            );
+        }
+    }
+
+    /// Only the whole field counts, compared exactly: no trimming, no change
+    /// of case, no substring.
+    #[test]
+    fn null_value_matches_the_whole_field_exactly() {
+        let rows = read_marked(
+            "k,v\na,null\nb, NULL\nc,NULLABLE\nd,NULL\n",
+            "NULL",
+            DelimitedOptions::default(),
+            (&["v=string"], &[], &[]),
+        );
+        assert_eq!(
+            column(rows, "v"),
+            vec![
+                Value::String("null".into()),
+                Value::String(" NULL".into()),
+                Value::String("NULLABLE".into()),
+                Value::Null,
+            ]
+        );
+    }
+
+    /// The parser does not report quoting, so a quoted marker is null as well.
+    /// Pinned because PostgreSQL differs, and the documentation says so.
+    #[test]
+    fn a_quoted_marker_is_null_too() {
+        let rows = read_marked(
+            "k,v\na,\"\\N\"\n",
+            "\\N",
+            DelimitedOptions::default(),
+            (&["v=string"], &[], &[]),
+        );
+        assert_eq!(column(rows, "v"), vec![Value::Null]);
+    }
+
+    /// Backslash escaping happens only inside quotes, so MySQL's unquoted `\N`
+    /// still matches while a quoted one has already been unescaped to `N`.
+    #[test]
+    fn null_value_works_with_backslash_escape() {
+        let dialect = DelimitedOptions {
+            backslash_escape: true,
+            ..DelimitedOptions::default()
+        };
+        let rows = read_marked(
+            "k,v\na,\\N\nb,\"\\N\"\nc,\"say \\\"hi\\\"\"\n",
+            "\\N",
+            dialect,
+            (&["v=string"], &[], &[]),
+        );
+        assert_eq!(
+            column(rows, "v"),
+            vec![
+                Value::Null,
+                Value::String("N".into()),
+                Value::String("say \"hi\"".into()),
+            ]
+        );
+    }
+
+    /// An empty marker makes every empty field null, even in a string column.
+    #[test]
+    fn an_empty_marker_makes_empty_fields_null() {
+        let rows = read_marked(
+            "k,v\na,\nb,\"\"\nc,true\n",
+            "",
+            DelimitedOptions::default(),
+            (&["v=string"], &[], &[]),
+        );
+        assert_eq!(
+            column(rows, "v"),
+            vec![Value::Null, Value::Null, Value::String("true".into())]
+        );
+    }
+
+    /// Reserved attributes take raw text, but the marker is not text: a null
+    /// endpoint is what the edge check skips. Kept as text, `NULL` would load as
+    /// an edge to a document called `NULL`, and `\N` would fail as an illegal key.
+    #[test]
+    fn null_value_reaches_reserved_attributes_and_merges() {
+        let rows: Vec<Value> = read_marked(
+            "src,dst\n1,\\N\n",
+            "\\N",
+            DelimitedOptions::default(),
+            (&[], &["src=_from", "dst=_to"], &["label=[src]-[dst]"]),
+        )
+        .into_iter()
+        .map(|r| r.expect("row parses"))
+        .collect();
+        assert_eq!(rows[0]["_from"], Value::String("1".into()));
+        assert_eq!(rows[0]["_to"], Value::Null);
+        assert_eq!(
+            rows[0]["label"],
+            Value::String("1-".into()),
+            "a null contributes nothing to a merge, as an empty field does"
+        );
+    }
+
+    /// The marker describes data, so a column may still be called that.
+    #[test]
+    fn null_value_does_not_apply_to_the_header() {
+        let rows = read_marked(
+            "k,NULL\na,b\n",
+            "NULL",
+            DelimitedOptions::default(),
+            (&[], &[], &[]),
+        );
+        assert_eq!(column(rows, "NULL"), vec![Value::String("b".into())]);
     }
 
     #[test]
