@@ -46,6 +46,17 @@ pub struct DelimitedOptions {
     /// On by default. `--datatype` is more specific and still wins over this,
     /// so a single column can be typed while the rest stay text.
     pub convert: bool,
+    /// Text that stands for NULL, such as `\N`. `None` recognizes no marker.
+    ///
+    /// A field exactly equal to it becomes `null` in every column, whatever the
+    /// column's type or [`convert`](Self::convert) says. Without a marker a
+    /// text column cannot be loaded exactly: detection retypes text that looks
+    /// like a boolean, and forcing the column to a string turns NULL into `""`.
+    ///
+    /// The comparison runs after unquoting, because the CSV parser does not
+    /// report whether a field was quoted. A quoted field holding the same text
+    /// is therefore null too, so the marker must not occur as real data.
+    pub null_value: Option<String>,
 }
 
 impl Default for DelimitedOptions {
@@ -58,6 +69,7 @@ impl Default for DelimitedOptions {
             header_line: None,
             ignore_missing: false,
             convert: true,
+            null_value: None,
         }
     }
 }
@@ -68,6 +80,12 @@ impl DelimitedOptions {
     #[must_use]
     pub fn separator_or(&self, format_default: u8) -> u8 {
         self.separator.unwrap_or(format_default)
+    }
+
+    /// Whether `field`, already unquoted, is the configured NULL marker.
+    #[must_use]
+    pub fn is_null_marker(&self, field: &str) -> bool {
+        self.null_value.as_deref() == Some(field)
     }
 }
 
@@ -126,6 +144,7 @@ mod tests {
             "a ragged row is an error by default, as in arangoimport"
         );
         assert_eq!(d.skip_lines, 0);
+        assert!(d.null_value.is_none(), "no text stands for NULL by default");
     }
 
     #[test]

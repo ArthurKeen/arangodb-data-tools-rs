@@ -288,6 +288,7 @@ Responsibilities:
 - Type detection for delimited input must be disableable globally. Detection runs per value, so one column can otherwise hold a string in one row and a number in the next, silently breaking an exact-match join or a blocking key on an identifier. A per-column type override is more specific and takes precedence over the global setting.
 - Type detection must be lossless. A whole number is converted only when the target type represents it exactly; where no exact representation exists, the value is kept as the text that was written rather than converted to a floating-point approximation. Verified ranges belong in the documentation, since they depend on what the server stores exactly rather than on what the language offers. A value written with a decimal point or an exponent is a float by intent and still converts.
 - An explicit per-column type override is held to the same exactness standard as detection, not exempted from it. Where the requested type cannot represent the value exactly, the row is an error naming the column, the flag and the alternative — never a silently rounded value, and never a silent substitution of a different type, since the caller asked for this type specifically. Pinning a column's type is what a user does to avoid surprises, so it is the last place a silent conversion belongs. An empty field is the exception and stays `null` under any override: it carries no value to convert, so representing absence is not a substitution.
+- Support a caller-supplied NULL marker for delimited input. A field exactly equal to the marker is stored as `null` in every column, ahead of type detection, any per-column type override and the raw-text rule for reserved attributes. Every other field, an empty one included, keeps its normal handling. Without a marker a nullable text column has no exact setting: detection retypes text that looks like a boolean, and forcing the column to a string turns NULL into an empty string. An edge endpoint equal to the marker is a row with no edge, skipped and counted as an empty endpoint is. Where the parser cannot report whether a field was quoted, the marker is compared after unquoting, and the documentation must say that the marker may not occur as real data.
 - Attributes ArangoDB requires to be strings (`_key`, `_from`, `_to`, `_id`) must never be type-inferred from delimited input. A numeric `_key` is rejected by the server as an illegal document key, so inferring it makes an ordinary CSV dump unloadable.
 - A row whose field count differs from the header is an error by default. Loading it silently yields a document with attributes missing, or with surplus values discarded, and neither appears in a document count or an exit code. An explicit option may allow it, for a source that genuinely has optional trailing columns.
 - An error in the input must name where it occurred. A parse failure reports the physical line of the offending row: counting any preamble discarded by the skip-lines option, excluding a header supplied from a separate file since that occupies no line in the data, and advancing by every line a quoted field spans. Where the input has no line to name — an element of a JSON array that may be written on one line, an edge document that reached the check already parsed — the ordinal is named in the message instead, so a position is never reported as a line that no file has. A diagnostic that says only what is wrong is close to useless on a file of millions of rows, where the first thing the operator needs is somewhere to open. Where the parser discards blank lines without reporting them, the resulting limit on the line number is documented rather than silently approximated.
@@ -521,10 +522,11 @@ arangox import \
   --input s3://bucket/users.jsonl
 ```
 
-CSV/TSV-only options, named after `arangoimport`'s. Dialect:
+CSV/TSV-only options, named after `arangoimport`'s except `--null-value`, which has no equivalent there. Dialect:
 
 ```text
 --convert true|false
+--null-value TEXT
 --separator CHAR
 --quote CHAR
 --backslash-escape

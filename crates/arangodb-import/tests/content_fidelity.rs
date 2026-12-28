@@ -15,7 +15,8 @@
 
 use arangodb_client::{ArangoClient, CursorRequest};
 use arangodb_import::{
-    read_documents_with, run_import, ArangoBatchSender, ColumnTransforms, ImportFormat,
+    read_documents_with_dialect, run_import, validate_edge_documents, ArangoBatchSender,
+    ColumnTransforms, DelimitedOptions, ImportFormat, SkippedEdges,
 };
 use arangodb_tools_core::config::{BatchConfig, ConcurrencyConfig};
 use serde_json::Value;
@@ -65,13 +66,32 @@ async fn import_csv(
     csv: &'static str,
     transforms: ColumnTransforms,
 ) -> Vec<Value> {
+    import_csv_dialect(
+        client,
+        collection,
+        csv,
+        transforms,
+        DelimitedOptions::default(),
+    )
+    .await
+}
+
+/// [`import_csv`] with explicit dialect settings.
+async fn import_csv_dialect(
+    client: &ArangoClient,
+    collection: &str,
+    csv: &'static str,
+    transforms: ColumnTransforms,
+    dialect: DelimitedOptions,
+) -> Vec<Value> {
     let _ = client.drop_collection(collection).await;
     client
         .ensure_collection(collection, arangodb_client::CollectionKind::Document)
         .await
         .expect("collection created");
 
-    let documents = read_documents_with(ImportFormat::Csv, csv.as_bytes(), transforms);
+    let documents =
+        read_documents_with_dialect(ImportFormat::Csv, csv.as_bytes(), transforms, dialect);
     let sender = Arc::new(ArangoBatchSender::new(
         client.clone(),
         arangodb_client::ImportOptions::new(collection),
@@ -217,5 +237,83 @@ async fn datatype_overrides_reach_the_server() {
     assert_eq!(type_of(&d["s"]), "number", "forced to number");
     assert_eq!(d["s"], Value::from(7));
 
+    let _ = client.drop_collection(collection).await;
+}
+
+/// A nullable text column loads exactly when the file marks its NULLs: text
+/// stays text and NULL stays null, both present on the stored document.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_null_marker_makes_a_nullable_text_column_exact() {
+    let Some(client) = live_client() else {
+        eprintln!("ARANGO_ENDPOINT not set; skipping");
+        return;
+    };
+    let collection = "arangox_fid_null";
+    let csv = "_key,zip\nr1,00789\nr2,\nr3,\\N\nr4,true\n";
+    let transforms =
+        ColumnTransforms::new(&["zip=string".to_string()], &[], &[], &[]).expect("valid");
+    let dialect = DelimitedOptions {
+        null_value: Some("\\N".to_string()),
+        ..DelimitedOptions::default()
+    };
+
+    let docs = import_csv_dialect(&client, collection, csv, transforms, dialect).await;
+    let zips: Vec<Option<&Value>> = docs.iter().map(|d| d.get("zip")).collect();
+    let text = |s: &str| Value::String(s.into());
+    assert_eq!(
+        zips,
+        vec![
+            Some(&text("00789")),
+            Some(&text("")),
+            Some(&Value::Null),
+            Some(&text("true")),
+        ]
+    );
+    let _ = client.drop_collection(collection).await;
+}
+
+/// An optional foreign key written as the marker carries no edge. Taken as
+/// text, it would be stored as an edge to a document that does not exist.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_null_marker_in_an_edge_endpoint_skips_the_row() {
+    let Some(client) = live_client() else {
+        eprintln!("ARANGO_ENDPOINT not set; skipping");
+        return;
+    };
+    let collection = "arangox_fid_null_edges";
+    let _ = client.drop_collection(collection).await;
+    client
+        .ensure_collection(collection, arangodb_client::CollectionKind::Edge)
+        .await
+        .expect("collection created");
+
+    let documents = read_documents_with_dialect(
+        ImportFormat::Csv,
+        "_from,_to\n1,2\n3,NONE\nNONE,4\n".as_bytes(),
+        ColumnTransforms::default(),
+        DelimitedOptions {
+            null_value: Some("NONE".to_string()),
+            ..DelimitedOptions::default()
+        },
+    );
+    let skipped = SkippedEdges::default();
+    let documents = validate_edge_documents(documents, true, true, Arc::clone(&skipped));
+    let mut options = arangodb_client::ImportOptions::new(collection);
+    options.from_prefix = Some("people".to_string());
+    options.to_prefix = Some("people".to_string());
+    let summary = run_import(
+        documents,
+        BatchConfig::default(),
+        ConcurrencyConfig::default(),
+        Arc::new(ArangoBatchSender::new(client.clone(), options)),
+    )
+    .await
+    .expect("import succeeds");
+
+    assert_eq!((summary.created, summary.errors), (1, 0));
+    assert_eq!(skipped.load(std::sync::atomic::Ordering::Relaxed), 2);
+    let edges = stored_documents(&client, collection).await;
+    assert_eq!(edges[0]["_from"], Value::from("people/1"));
+    assert_eq!(edges[0]["_to"], Value::from("people/2"));
     let _ = client.drop_collection(collection).await;
 }
