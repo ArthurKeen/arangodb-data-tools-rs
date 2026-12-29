@@ -59,8 +59,8 @@
 <section data-n="1">
   <h1>arangodb-data-tools-rs</h1>
   <p class="sub"><strong>Bulk data for ArangoDB</strong> — streaming, resumable, object-store native</p>
-  <p class="sub">Import · Export · Dump · Restore · RDF</p>
-  <p class="meta">Pre-alpha · v0.1.0 · 2026-10-05</p>
+  <p class="sub">Import · Export · Dump · Restore · RDF · Named graphs</p>
+  <p class="meta">Alpha · v0.1.5 · 2026-12-29</p>
 </section>
 
 <section data-n="2">
@@ -84,6 +84,7 @@
     <tr><td><strong>dump</strong></td><td>Replication-snapshot, manifest-driven, single-server</td></tr>
     <tr><td><strong>restore</strong></td><td>Manifest-driven, resumable, fingerprint-bound</td></tr>
     <tr><td><strong>rdf</strong></td><td>N-Triples/N-Quads/Turtle → property graph</td></tr>
+    <tr><td><strong>graph</strong></td><td>Create or drop a named graph, without <code>arangosh</code></td></tr>
   </table>
   <p>Five storage schemes behind one abstraction: <span class="accent2">local · S3 · SeaweedFS · GCS · Azure</span></p>
 </section>
@@ -125,34 +126,35 @@
      writing anything. Coordinator, DB-Server, or agent → refuse, naming the role.</p>
   <blockquote><p>Cluster-aware dump is post-MVP. The single-server path cannot guarantee
     completeness across shards — so it does not run and pretend.</p></blockquote>
-  <p>Restore refuses encrypted and VelocyPack dumps. An <em>inconclusive</em> probe warns and
+  <p>An import with any rejected document exits 1; <code>arangoimport</code> exits 0.</p>
+  <p>Restore refuses dumps whose manifest declares encryption or VelocyPack. An <em>inconclusive</em> probe warns and
      proceeds, rather than blocking single-server users over a diagnostic call.</p>
 </section>
 
 <section data-n="7">
   <p class="kicker">Where it stands</p>
-  <h2>275 tests pass · 0 fail · clippy clean</h2>
+  <h2>373 tests pass · 0 fail · clippy clean</h2>
   <p>CI against a live ArangoDB 3.12, weekly cross-backend matrix.
-     ~13,500 lines of Rust across 9 crates.</p>
+     ~17,400 lines of Rust across 9 crates. Six releases tagged, latest <code>v0.1.5</code>.</p>
   <p>Audited against its own PRD, requirement by requirement:</p>
   <table>
     <tr><th class="num">Implemented</th><th class="num">Partial</th><th class="num">Missing</th></tr>
-    <tr><td class="num big accent2">88</td><td class="num big warn">24</td><td class="num big accent">17</td></tr>
+    <tr><td class="num big accent2">98</td><td class="num big warn">20</td><td class="num big accent">15</td></tr>
   </table>
-  <p>of 130 requirements. Every open gap tracked individually.</p>
+  <p>of 134 requirements, one of them out of scope. Every open gap tracked individually.</p>
 </section>
 
 <section data-n="8">
-  <p class="kicker">What the audit found</p>
+  <p class="kicker">What the audit found (October 2026)</p>
   <h2>The same defect, six times</h2>
   <blockquote><p>A capability is implemented and unit-tested at the type layer —
     then <strong>never called</strong> from any production path.</p></blockquote>
   <ul>
-    <li><code>put_if_absent</code> — tested, uncalled → concurrent dumps silently overwrite</li>
+    <li><code>put_if_absent</code> — tested, uncalled → concurrent dumps silently overwrote <em>(now fixed)</em></li>
     <li>View definitions — parsed, modeled, never written <em>(now fixed)</em></li>
-    <li>Three error-context builders — uncalled</li>
-    <li>The redaction helper — uncalled</li>
-    <li>Two progress counters — always report <code>0</code></li>
+    <li>Three error-context builders — uncalled <em>(one now used)</em></li>
+    <li>The redaction helper — uncalled, though its job was done elsewhere <em>(now shared)</em></li>
+    <li>Two progress counters — always reported <code>0</code> <em>(now fixed)</em></li>
   </ul>
   <p>Every one passes its tests. <strong>A unit test proves the unit works. It proves nothing
      about whether anything calls it.</strong></p>
@@ -169,19 +171,19 @@
     <li>No typed library builders — a stated alpha criterion.</li>
     <li>Dump is single-server only — and refuses clusters rather than guessing.</li>
   </ol>
-  <blockquote><p>"Pre-alpha" is not a disclosure. A tracking ID and a named failure mode is.</p></blockquote>
+  <blockquote><p>"Alpha" is not a disclosure. A tracking ID and a named failure mode is.</p></blockquote>
 </section>
 
 <section data-n="10">
   <p class="kicker">What's next</p>
-  <h2>The path to a defensible alpha</h2>
+  <h2>The path to beta</h2>
   <table>
     <tr><th>Priority</th><th>Work</th></tr>
-    <tr><td><strong class="accent">P0</strong></td><td>Views <em>done</em>; custom analyzers; wire the uncalled capabilities</td></tr>
+    <tr><td><strong class="accent">P0</strong></td><td>Custom analyzers; recognize encrypted <code>arangodump</code> directories</td></tr>
     <tr><td><strong class="warn">P1</strong></td><td>Typed library builders; <code>arangodump</code> interop (read direction first)</td></tr>
     <tr><td><strong class="accent2">P2</strong></td><td>Resumable dump; parallel dump protocol; text-mode progress</td></tr>
   </table>
-  <p>P0 and P1 are what stand between this and a defensible <code>v0.1.0</code> alpha tag.</p>
+  <p>Also waiting: the crates.io release.</p>
 </section>
 
 <section data-n="11">

@@ -7,7 +7,7 @@ refuses to guess.**
 
 A Rust workspace of nine crates and one CLI — `arangox` — covering the four bulk data
 operations an ArangoDB deployment actually runs: **import, export, dump, and restore**, plus
-an **RDF bulk loader**. It is a clean-room reimplementation modeled on the behavior of
+an **RDF bulk loader** and named-graph creation. It is a clean-room reimplementation modeled on the behavior of
 ArangoDB's own client tools, embedding none of their code.
 
 The official tools are capable, but they assume a local filesystem, use blocking I/O, and
@@ -35,14 +35,15 @@ is written *last*, so a truncated transfer is detectably incomplete rather than 
 partial. Restore never guesses a filename.
 
 **Backpressure, not hope.** Every pipeline stage is bounded — bounded channels plus a global
-in-flight-byte semaphore — so memory stays flat regardless of input size. The import sender
+in-flight-byte semaphore — so an import or export uses the same memory whatever the size of the data. The import sender
 pool watches for `429`/`503` responses and slow round trips, halves its concurrency when the
 server strains, and recovers as pressure eases.
 
 **It fails loudly instead of misbehaving quietly.** `arangox dump` probes the server's
 deployment role and refuses a cluster coordinator, DB-Server, or agent *by name* rather than
 running a single-server code path that cannot guarantee completeness across shards. Restore
-refuses encrypted and VelocyPack dumps with a clear error. Where a diagnostic probe is merely
+refuses dumps whose manifest declares encryption or VelocyPack. An import that has any document
+rejected exits with an error, where `arangoimport` exits 0. Where a diagnostic probe is merely
 inconclusive, the tool warns and proceeds rather than blocking legitimate work.
 
 **Built to be driven by other programs.** A global `--output-format json` flag puts a structured
@@ -52,15 +53,16 @@ bindings are sketched via PyO3.
 
 ## Where it stands
 
-**Pre-alpha, version `0.1.0`, no release tagged.** Phases 0 through 7 are complete: all four
-pipelines, RDF loading, cloud backends, resume, splitting, and filters.
+**Alpha. The latest release is `v0.1.5` (2026-12-28).** The command line is stable within
+`0.1.x`; the library APIs are not yet. It is installed from the repository, as it is not on
+crates.io yet. The r2g relational-to-graph tool can generate its load scripts for `arangox`.
 
-Quality gates on the current commit: **275 tests pass, zero fail**, clippy clean under
+Quality gates on that release: **373 tests pass, zero fail**, clippy clean under
 `-D warnings`, CI running against a live ArangoDB 3.12 service with a weekly cross-backend
-matrix. Roughly 13,500 lines of Rust across nine crates.
+matrix. Roughly 17,400 lines of Rust across nine crates.
 
-The project is audited against its own PRD requirement by requirement: of **130 requirements,
-88 are implemented, 24 partial, and 17 missing**, with every open gap tracked individually
+The project is audited against its own PRD requirement by requirement: of **134 requirements,
+98 are implemented, 20 partial, 15 missing and 1 out of scope**, with every open gap tracked individually
 rather than rolled into a backlog number.
 
 ## What it is not, yet

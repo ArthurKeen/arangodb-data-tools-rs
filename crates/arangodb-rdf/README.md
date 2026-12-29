@@ -1,7 +1,7 @@
 # arangodb-rdf
 
 Bulk-load RDF into ArangoDB, part of the
-[arangodb-data-tools-rs](https://github.com/ArthurKeen/arangodb-data-tools-rs)
+[arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs)
 toolkit.
 
 Streaming parsers for N-Triples, N-Quads, and a practical subset of Turtle feed

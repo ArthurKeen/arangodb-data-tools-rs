@@ -8,9 +8,9 @@ Source of truth for [`deck.html`](deck.html). One `##` heading per slide.
 
 **Bulk data for ArangoDB — streaming, resumable, object-store native**
 
-Import · Export · Dump · Restore · RDF
+Import · Export · Dump · Restore · RDF · Named graphs
 
-Pre-alpha · v0.1.0 · 2026-10-05
+Alpha · v0.1.5 · 2026-12-29
 
 ---
 
@@ -38,6 +38,7 @@ Nine Rust crates. One CLI: `arangox`.
 | **dump** | Replication-snapshot, manifest-driven, single-server |
 | **restore** | Manifest-driven, resumable, fingerprint-bound |
 | **rdf** | N-Triples/N-Quads/Turtle → property graph |
+| **graph** | Create or drop a named graph, without `arangosh` |
 
 Five storage schemes behind one abstraction: local, S3, SeaweedFS, GCS, Azure.
 
@@ -83,40 +84,42 @@ Coordinator, DB-Server, or agent → refuse, naming the role.
 > Cluster-aware dump is post-MVP. The single-server path cannot guarantee
 > completeness across shards — so it does not run and pretend.
 
-Restore refuses encrypted and VelocyPack dumps. An *inconclusive* probe warns and
+An import with any rejected document exits 1; `arangoimport` exits 0.
+
+Restore refuses dumps whose manifest declares encryption or VelocyPack. An *inconclusive* probe warns and
 proceeds, rather than blocking single-server users over a diagnostic call.
 
 ---
 
 ## Where it stands
 
-**275 tests pass · 0 fail · clippy clean at `-D warnings`**
+**373 tests pass · 0 fail · clippy clean at `-D warnings`**
 
 CI against a live ArangoDB 3.12, weekly cross-backend matrix.
-~13,500 lines of Rust across 9 crates.
+~17,400 lines of Rust across 9 crates. Six releases tagged, latest `v0.1.5`.
 
 Audited against its own PRD, requirement by requirement:
 
 | Implemented | Partial | Missing |
 |---:|---:|---:|
-| **88** | **24** | **17** |
+| **98** | **20** | **15** |
 
-of 130 requirements. Every open gap tracked individually.
+of 134 requirements, one of them out of scope. Every open gap tracked individually.
 
 ---
 
-## What the audit found
+## What the audit found (October 2026)
 
 The same defect, six times:
 
 > A capability is implemented and unit-tested at the type layer —
 > then **never called** from any production path.
 
-- `put_if_absent` — tested, uncalled → concurrent dumps silently overwrite
+- `put_if_absent` — tested, uncalled → concurrent dumps silently overwrote *(now fixed)*
 - View definitions — parsed, modeled, never written *(now fixed)*
-- Three error-context builders — uncalled
-- The redaction helper — uncalled
-- Two progress counters — always report `0`
+- Three error-context builders — uncalled *(one now used)*
+- The redaction helper — uncalled, though its job was done elsewhere *(now shared)*
+- Two progress counters — always reported `0` *(now fixed)*
 
 Every one passes its tests. **A unit test proves the unit works. It proves nothing
 about whether anything calls it.**
@@ -133,7 +136,7 @@ Ranked by consequence, not effort:
 3. **No typed library builders** — a stated alpha criterion.
 4. **Dump is single-server only** — and refuses clusters rather than guessing.
 
-"Pre-alpha" is not a disclosure. A tracking ID and a named failure mode is.
+"Alpha" is not a disclosure. A tracking ID and a named failure mode is.
 
 ---
 
@@ -141,11 +144,11 @@ Ranked by consequence, not effort:
 
 | Priority | Work |
 |---|---|
-| **P0** | ~~Dump and restore views~~ **done**; custom analyzers; wire the uncalled capabilities |
+| **P0** | Custom analyzers; recognize encrypted `arangodump` directories |
 | **P1** | Typed library builders; `arangodump` interop (read direction first) |
 | **P2** | Resumable dump; parallel dump protocol; text-mode progress |
 
-P0 and P1 are what stand between this and a defensible `v0.1.0` alpha tag.
+Also waiting: the crates.io release.
 
 ---
 

@@ -1,6 +1,6 @@
 # arangodb-tools-core
 
-Shared foundation types for the [arangodb-data-tools-rs](https://github.com/ArthurKeen/arangodb-data-tools-rs)
+Shared foundation types for the [arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs)
 toolkit (bulk `import`, `export`, `dump`, `restore`, and `rdf` for ArangoDB).
 
 This crate holds the pieces every tool depends on:
@@ -19,8 +19,11 @@ library code that only needs the shared vocabulary.
 
 ## Install
 
-```bash
-cargo add arangodb-tools-core
+Not on crates.io yet, so depend on the repository:
+
+```toml
+[dependencies]
+arangodb-tools-core = { git = "https://github.com/arango-solutions-org/arangodb-data-tools-rs", tag = "v0.1.5" }
 ```
 
 ## Example

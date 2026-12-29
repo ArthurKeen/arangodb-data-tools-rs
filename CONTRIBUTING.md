@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in `arangodb-data-tools-rs`. The project is pre-alpha and the architecture is still solidifying, so please open an issue to discuss substantial changes before sending a large PR.
+Thanks for your interest in `arangodb-data-tools-rs`. The project is in alpha and the library APIs are still changing, so please open an issue to discuss substantial changes before sending a large PR.
 
 ## Contributor License Agreement
 

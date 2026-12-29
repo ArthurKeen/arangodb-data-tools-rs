@@ -1,7 +1,7 @@
 # arangodb-client
 
 An async ArangoDB HTTP client used by the
-[arangodb-data-tools-rs](https://github.com/ArthurKeen/arangodb-data-tools-rs)
+[arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs)
 toolkit.
 
 Built on `reqwest` and `tokio`, it provides connection setup, authentication

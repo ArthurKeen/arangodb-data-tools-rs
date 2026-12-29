@@ -73,11 +73,20 @@ N-Quads carry a fourth "named graph" component. `--named-graph` controls it:
 ## Formats and streaming
 
 N-Triples, N-Quads, and Turtle are parsed by a hand-written streaming parser, so
-arbitrarily large inputs load with bounded memory. Vertices are de-duplicated in
-memory by key; edges stream to the server as they are produced (except under
+the input itself is never held in memory. The vertices are: they are
+de-duplicated by key and written at the end, so memory use grows with the number
+of distinct terms. Edges stream to the server as they are produced (except under
 `--named-graph collection`, where edges are buffered per target collection so
 each collection is created and loaded as a unit). Batching and concurrency reuse
 the same knobs as `arangox import` (`--batch-size-bytes`, `--max-docs`,
 `--threads`, `--max-in-flight-bytes`).
 
-> Deferred: RDF/XML and TriG parsing are not yet implemented.
+The Turtle parser covers prefixes and base, `a`, predicate and object lists,
+blank-node property lists, collections, and typed, numeric and boolean literals.
+
+## Not supported
+
+- RDF/XML, TriG and RDF-star input
+- RDFS/OWL inference
+- Choosing a collection from `rdf:type`, or an edge collection from the predicate
+- Exporting from ArangoDB to RDF

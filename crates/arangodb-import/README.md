@@ -1,7 +1,7 @@
 # arangodb-import
 
 Streaming bulk import of CSV, TSV, JSON, and JSONL data into ArangoDB, part of
-the [arangodb-data-tools-rs](https://github.com/ArthurKeen/arangodb-data-tools-rs)
+the [arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs)
 toolkit.
 
 Documents flow through a bounded, backpressured pipeline into a pool of
@@ -16,8 +16,11 @@ concurrent sender workers that call ArangoDB's import API. Highlights:
 
 ## Install
 
-```bash
-cargo add arangodb-import
+Not on crates.io yet, so depend on the repository:
+
+```toml
+[dependencies]
+arangodb-import = { git = "https://github.com/arango-solutions-org/arangodb-data-tools-rs", tag = "v0.1.5" }
 ```
 
 ## Example

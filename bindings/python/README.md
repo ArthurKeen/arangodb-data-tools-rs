@@ -1,7 +1,7 @@
 # arangox (Python bindings)
 
 PyO3/maturin bindings for [`arangodb-data-tools-rs`](../../README.md).
-**Pre-alpha.** All four tools are bound: `import_file`, `export`, `dump`, and
+**Early and not published to PyPI.** All four tools are bound: `import_file`, `export`, `dump`, and
 `restore`.
 
 These bindings call the same async Rust pipelines the `arangox` CLI uses, in

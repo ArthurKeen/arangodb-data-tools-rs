@@ -1,7 +1,7 @@
 # arangodb-export
 
 Export ArangoDB collections and AQL query results, part of the
-[arangodb-data-tools-rs](https://github.com/ArthurKeen/arangodb-data-tools-rs)
+[arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs)
 toolkit.
 
 Results are streamed off the cursor API and encoded to JSONL, JSON arrays, or
@@ -14,8 +14,11 @@ JSON arrays), tracked in a manifest.
 
 ## Install
 
-```bash
-cargo add arangodb-export
+Not on crates.io yet, so depend on the repository:
+
+```toml
+[dependencies]
+arangodb-export = { git = "https://github.com/arango-solutions-org/arangodb-data-tools-rs", tag = "v0.1.5" }
 ```
 
 ## Example

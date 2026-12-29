@@ -1,7 +1,7 @@
 # ArangoDB Data Tools (Rust) — Project Status Summary
 
-**Status:** Phases 0–7 complete; search-view dump/restore landed 2026-10-05. Pre-alpha, version `0.1.0`, no release tagged.
-**Last updated:** 2026-10-05 (commit `a66988c`).
+**Status:** Phases 0–7 complete. Alpha; the latest release is `v0.1.5` (2026-12-28). Not on crates.io yet.
+**Last updated:** 2026-12-29 (release `v0.1.5`, commit `a89557d`).
 
 For graded project health and the full gap analysis, see [`docs/scorecard.md`](docs/scorecard.md).
 This document is the delivery view: what shipped, what is left, and in what order.
@@ -21,21 +21,27 @@ This document is the delivery view: what shipped, what is left, and in what orde
 | **6** | RDF import | N-Triples/N-Quads/Turtle streaming parsers, PGT and RPT graph models, deterministic hashed keys, literal and named-graph policies |
 | **7** | Cloud backends | GCS, Azure, SeaweedFS via the S3 gateway, cross-backend CI matrix, per-backend setup docs |
 
-**CLI:** one `arangox` binary with `import`, `export`, `dump`, `restore`, and `rdf`
+**Since then**, in releases `v0.1.0` to `v0.1.5`: search views in dump and restore, JWT
+authentication, named graphs (`graph create`/`graph drop`), CSV reshaping and dialect options,
+`--null-value`, exact handling of large numbers, parse errors that name the line, and a fix for
+`import --overwrite`, which lost data in `v0.1.0` to `v0.1.3`. See the
+[changelog](CHANGELOG.md).
+
+**CLI:** one `arangox` binary with `import`, `export`, `dump`, `restore`, `rdf`, and `graph`
 subcommands, sharing one set of connection, auth, and output flags.
 
-**Quality gates, verified on `a66988c`:** 275 tests pass (0 fail, 1 ignored), clippy clean
+**Quality gates, verified on `v0.1.5`:** 373 tests pass (0 fail, 1 ignored), clippy clean
 under `-D warnings`, `cargo fmt --check` clean. CI runs against a live ArangoDB 3.12 service,
 with the cross-backend matrix on a weekly schedule.
 
-**Scale:** 9 crates, ~13,500 lines of Rust under `src/`, 13 integration test files.
+**Scale:** 9 crates, ~17,400 lines of Rust under `src/`, 19 integration test files.
 
 ---
 
 ## What's remaining
 
-Phase numbering ended at 7. Remaining work comes from the PRD requirement audit: **41 open
-gaps — 17 missing, 24 partial** — out of 130 requirements. Ranked by consequence.
+Phase numbering ended at 7. Remaining work comes from the PRD requirement audit: **35 open
+gaps — 15 missing, 20 partial** — out of 134 requirements. Ranked by consequence.
 
 ### P0 — correctness and data safety
 
@@ -44,7 +50,7 @@ gaps — 17 missing, 24 partial** — out of 130 requirements. Ranked by consequ
 | **Dump and restore custom analyzers** | REQ-056-adjacent | Views now round-trip (REQ-038/058 closed), but analyzers live in `_analyzers` and are not captured. A view referencing one restores *without error* and then fails at query time. |
 | **Read the `ENCRYPTION` marker** | REQ-078 | Encryption is detected only via the manifest, which an official ArangoDB dump directory does not carry. |
 | **Restore dependency ordering** | REQ-056 | `distributeShardsLike` prototypes, `_analyzers` first, `_users` last. Restoring `_users` mid-run can invalidate the running credentials. |
-| **Wire the built-but-uncalled capabilities** | REQ-076, REQ-087, REQ-105, REQ-124 | `put_if_absent`, three `ErrorContext` builders, the redaction helper, and two progress counters are each implemented, tested, and called from nowhere. Concurrent dumps to one prefix currently overwrite each other silently. |
+| **Put the object path and byte range in errors** | REQ-087 | The last of the built-but-uncalled capabilities. Two `ErrorContext` fields, `object_path` and `byte_range`, are still never filled in. |
 
 ### P1 — stated goals with nothing behind them
 
@@ -71,16 +77,11 @@ gaps — 17 missing, 24 partial** — out of 130 requirements. Ranked by consequ
 
 ## Recommended sequence
 
-1. ~~**Views (REQ-038/058).**~~ **Done** — views dump and restore in the server-mandated
-   two-pass order, verified by a round-trip that queries the restored view.
+1. **Publish to crates.io.** Until then every user builds from the repository.
 2. **Custom analyzers**, the remaining correctness gap in backup completeness.
-3. **The uncalled-capability sweep.** Mostly wiring, closes a disproportionate share of the
-   partial requirements, and removes the silent concurrent-dump overwrite.
 3. **Typed builders (REQ-112).** Clears the last §21 alpha criterion and stabilizes the
    library surface before anyone depends on it.
 4. **Interop, one direction first.** Reading official dumps is the more useful half.
-
-Items 1–3 are what stand between this project and a defensible `v0.1.0` alpha tag.
 
 ---
 
@@ -96,7 +97,7 @@ Items 1–3 are what stand between this project and a defensible `v0.1.0` alpha 
    high-water mark keeps concurrent out-of-order sends from advancing the checkpoint past an
    uncommitted batch.
 5. **Fail loudly over silent misbehavior.** Dump refuses clusters by server role; restore
-   refuses encrypted and VelocyPack dumps; an inconclusive role probe warns and proceeds
+   refuses dumps whose manifest declares encryption or VelocyPack; an inconclusive role probe warns and proceeds
    rather than blocking single-server users.
 6. **`object_store` for S3/GCS/Azure.** Proven and correct; avoids hand-rolling three
    credential flows.

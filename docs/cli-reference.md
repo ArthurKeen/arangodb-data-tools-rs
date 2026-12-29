@@ -1,22 +1,24 @@
 # CLI reference (`arangox`)
 
-`arangox` is the command-line front end over the library crates. It has five
-subcommands — `import`, `export`, `dump`, `restore`, and `rdf` — plus a global
-`--output` mode.
+`arangox` is the command-line front end over the library crates. It has six
+subcommands: [`import`](#arangox-import), [`export`](#arangox-export),
+[`dump`](#arangox-dump), [`restore`](#arangox-restore),
+[`rdf`](#arangox-rdf-import) and [`graph`](#graph--named-graphs).
 
 ```text
 arangox [--output-format text|json] <command> [options]
 ```
 
-- `--output text` (default): human-readable summaries on stdout.
+- `--output-format text` (default): human-readable summaries on stdout.
 - `--output-format json`: a machine-readable result object on stdout and
-  newline-delimited progress events on stderr (for programmatic callers). See
-  [`docs/backends.md`](backends.md) for how storage locations are given, and
-  [`docs/resume.md`](resume.md) for checkpointing.
+  newline-delimited progress events on stderr. See
+  [Machine-readable output](#machine-readable-output).
 
 Storage locations (`--input`, `--output`, `--checkpoint`) accept a local path,
-`file://`, `s3://`, `seaweed+s3://`, `gs://`, or `az://`. Credentials always
-come from the environment, never the command line.
+`file://`, `s3://`, `seaweed+s3://`, `gs://`, or `az://`. Storage credentials
+come from the environment, never the command line; see
+[`docs/backends.md`](backends.md). For checkpoints, see
+[`docs/resume.md`](resume.md).
 
 ## `graph` — named graphs
 
@@ -46,6 +48,8 @@ drops only the definition. `graph drop` is idempotent: dropping a graph that is
 not there succeeds, so a teardown step can run unconditionally.
 
 ## CSV/TSV dialect
+
+This section and the next describe options of [`arangox import`](#arangox-import).
 
 A delimited file in the wild is often not comma-separated with a header on the
 first line. These options match `arangoimport`'s, verified by loading the same
@@ -219,6 +223,11 @@ All four are repeatable. Order of operations, matching `arangoimport`: detect
 types, then merge, then rename, then remove. Merging before renaming is what
 lets a template reference a column that is also being renamed.
 
+An empty or null column adds nothing to a merged value. So do not build `_from`
+or `_to` from several columns if one of them can be empty: `[a]_[b]` then gives
+an ID such as `parents/x_`, and the row gets an edge to a document that does not
+exist. A single empty column is [skipped instead](#edge-rows-with-no-link).
+
 ```bash
 # A PG dump whose primary key must become _key, dropping a payload column
 arangox import --collection people --input people.csv --create-collection \
@@ -315,13 +324,20 @@ the empty string.
 
 ## Connection options (all subcommands)
 
+Give one credential source: a username and password, the server's JWT secret, or
+a token you already hold. Two at once is an error that names both. See
+[`docs/authentication.md`](authentication.md) for when to use each.
+
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--endpoint` | `http://localhost:8529` | ArangoDB endpoint URL. |
 | `--database` | `_system` | Target database. |
-| `--username` | — | Basic-auth user. |
+| `--username` | — | User to log in as. |
 | `--password-env VAR` | — | Env var holding the password. |
-| `--auth-token-env VAR` | — | Env var holding a JWT/bearer token. |
+| `--auth MODE` | `basic` | With a username and password: `basic` sends them with each request; `jwt` logs in once and uses the token, renewing it before it expires. |
+| `--jwt-secret-file FILE` | — | File holding the server's JWT secret (`--server.jwt-secret-keyfile`). `arangox` makes its own **superuser** token from it. |
+| `--jwt-secret-env VAR` | — | The same secret, from an env var. |
+| `--auth-token-env VAR` | — | Env var holding a JWT/bearer token. It cannot be renewed, so a long operation fails when it expires. |
 | `--tls-ca FILE` | — | Custom CA bundle (PEM). |
 | `--insecure` | off | Disable TLS verification (dev only). |
 | `--request-timeout-secs` | `120` | Per-request timeout. |
@@ -372,7 +388,7 @@ Export a collection or an AQL query to JSONL, JSON, or CSV.
 | `--query` | — | AQL query to export (exclusive with `--collection`). |
 | `--bind-vars JSON` | — | Bind variables for `--query`. |
 | `--output` | required | File path, `file://`, or a storage URI. |
-| `--format` | `jsonl` | `jsonl`/`json`/`csv`. |
+| `--format` | `jsonl` | `jsonl`/`json`/`csv`. Not inferred from the file name, so writing CSV needs `--format csv`. |
 | `--fields a,b,c` | — | Projected fields (required for CSV). |
 | `--compression` | `auto` | `auto`/`none`/`gzip`/`zstd`. |
 | `--batch-size` | `10000` | Cursor batch size. |
@@ -421,7 +437,41 @@ Bulk-import RDF (N-Triples/N-Quads/Turtle) into a property graph. See
 | `--compression` | `auto` | `auto`/`none`/`gzip`/`zstd`. |
 | `--batch-size-bytes` / `--max-docs` / `--threads` / `--max-in-flight-bytes` | tuned | Batching/concurrency, as for `import`. |
 
+## Machine-readable output
+
+With the global `--output-format json` option, for programs that run `arangox`:
+
+- **stdout** holds one JSON object, the result.
+- **stderr** holds one JSON object per line: progress events, then an error
+  object if the command fails.
+
+```bash
+arangox --output-format json import --collection users --input users.jsonl
+```
+
+stdout:
+
+```json
+{"batches":10,"bytes_sent":123456,"collection":"users","created":1000,"docs_per_sec":813.0,"documents_sent":1000,"elapsed_secs":1.23,"empty":0,"errors":0,"ignored":0,"operation":"import","skipped_no_edge":0,"status":"ok","updated":0}
+```
+
+stderr:
+
+```json
+{"event":"started","operation":"import"}
+{"event":"progress","bytes_read":0,"bytes_written":65536,"documents":600,"batches":6,"server_errors":0,"retries":0,"elapsed_secs":1.0}
+{"event":"finished","bytes_read":0,"bytes_written":123456,"documents":1000,"batches":10,"server_errors":0,"retries":0,"elapsed_secs":1.23}
+```
+
+`import` and single-file `export` report progress about once a second. `dump`,
+`restore` and split `export` report after each collection or part. `graph`
+prints only its result.
+
+If the server rejects documents, `import` still prints its result, with
+`"status":"completed_with_errors"` and the number in `errors`, and exits 1.
+
 ## Exit status
 
-`0` on success. On failure the process exits non-zero and prints `error: <msg>`
-(text mode) or `{"status":"error","message":"<msg>"}` on stderr (JSON mode).
+`0` on success. On failure, including when the server rejects any document of an
+import, the process exits non-zero and prints `error: <msg>` (text mode) or
+`{"status":"error","message":"<msg>"}` (JSON mode) on stderr.

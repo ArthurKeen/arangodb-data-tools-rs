@@ -1,7 +1,7 @@
 # arangodb-storage
 
 A pluggable object/file storage abstraction for the
-[arangodb-data-tools-rs](https://github.com/ArthurKeen/arangodb-data-tools-rs)
+[arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs)
 toolkit.
 
 It presents one streaming `ObjectStore` interface over several backends so the
@@ -19,8 +19,11 @@ sources.
 
 ## Install
 
-```bash
-cargo add arangodb-storage
+Not on crates.io yet, so depend on the repository:
+
+```toml
+[dependencies]
+arangodb-storage = { git = "https://github.com/arango-solutions-org/arangodb-data-tools-rs", tag = "v0.1.5" }
 ```
 
 ## Example

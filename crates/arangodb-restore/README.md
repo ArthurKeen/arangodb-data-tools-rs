@@ -1,8 +1,8 @@
 # arangodb-restore
 
 Restore ArangoDB databases from dumps produced by
-[`arangodb-dump`](https://crates.io/crates/arangodb-dump), part of the
-[arangodb-data-tools-rs](https://github.com/ArthurKeen/arangodb-data-tools-rs)
+[`arangodb-dump`](https://github.com/arango-solutions-org/arangodb-data-tools-rs/tree/main/crates/arangodb-dump), part of the
+[arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs)
 toolkit.
 
 It reads a dump manifest, recreates collections and indexes, and loads data in
@@ -16,8 +16,11 @@ Features:
 
 ## Install
 
-```bash
-cargo add arangodb-restore
+Not on crates.io yet, so depend on the repository:
+
+```toml
+[dependencies]
+arangodb-restore = { git = "https://github.com/arango-solutions-org/arangodb-data-tools-rs", tag = "v0.1.5" }
 ```
 
 ## Example
