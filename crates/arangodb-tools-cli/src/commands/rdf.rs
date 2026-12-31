@@ -40,8 +40,9 @@ pub(crate) struct RdfImportArgs {
     #[command(flatten)]
     pub connection: ConnectionArgs,
 
-    /// Input: a file path, `-` for standard input, a `file://` URI, or
-    /// `s3://bucket/key` (AWS_* env for credentials/region/endpoint).
+    /// Input: a file path, `-` for standard input, or a storage URI
+    /// (`file://`, `s3://`, `seaweed+s3://`, `gs://`, `az://`). Storage
+    /// credentials come from the provider's environment variables.
     #[arg(long)]
     pub input: String,
 

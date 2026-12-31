@@ -1,6 +1,6 @@
 [package]
 name = "arangodb-rdf"
-description = "Bulk-load RDF data (N-Triples, Turtle, ...) into ArangoDB."
+description = "Bulk-load RDF data (N-Triples, N-Quads, and Turtle) into ArangoDB."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

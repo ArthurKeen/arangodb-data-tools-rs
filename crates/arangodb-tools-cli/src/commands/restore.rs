@@ -19,7 +19,8 @@ pub(crate) struct RestoreArgs {
     #[command(flatten)]
     pub connection: ConnectionArgs,
 
-    /// Source dump root: a directory, `file://` URI, or `s3://bucket/prefix`.
+    /// Source dump root: a directory or a storage URI (`file://`, `s3://`,
+    /// `seaweed+s3://`, `gs://`, `az://`).
     #[arg(long)]
     pub input: String,
 
@@ -33,7 +34,7 @@ pub(crate) struct RestoreArgs {
     pub overwrite: bool,
 
     /// Enable resumable restore: read and update a checkpoint at this location
-    /// (a local path or `s3://bucket/key`). Re-running with the same checkpoint
+    /// (a local path or a storage URI). Re-running with the same checkpoint
     /// skips collections already restored by the previous run.
     #[arg(long, value_name = "URI")]
     pub checkpoint: Option<String>,

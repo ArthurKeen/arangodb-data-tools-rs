@@ -166,3 +166,28 @@ fn null_value_is_refused_for_input_that_is_not_delimited() {
     assert!(text.contains("--null-value"), "names the flag:\n{text}");
     assert!(text.contains("CSV/TSV input only"), "says why:\n{text}");
 }
+
+/// Doc comments on clap types are the help text, so a note for developers there
+/// is shown to users: `import --help` once explained why its variant is boxed.
+/// A subcommand's description is one line; anything after it is such a note.
+#[test]
+fn a_subcommand_description_is_one_line() {
+    for args in [
+        vec!["import"],
+        vec!["export"],
+        vec!["dump"],
+        vec!["restore"],
+        vec!["rdf"],
+        vec!["rdf", "import"],
+        vec!["graph"],
+        vec!["graph", "create"],
+        vec!["graph", "drop"],
+    ] {
+        let mut with_help = args.clone();
+        with_help.push("--help");
+        let (text, ok) = run(&with_help);
+        assert!(ok, "{args:?}: {text}");
+        let description = text.split("Usage:").next().unwrap_or_default().trim();
+        assert_eq!(description.lines().count(), 1, "{args:?}: {description}");
+    }
+}

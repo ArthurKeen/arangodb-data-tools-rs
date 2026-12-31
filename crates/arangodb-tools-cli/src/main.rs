@@ -1,7 +1,7 @@
 //! `arangox` command-line entry point.
 //!
 //! Subcommands map CLI options to the library job crates: `import`, `export`,
-//! `dump`, `restore`, and `rdf` are wired. See `docs/IMPLEMENTATION_PLAN.md`.
+//! `dump`, `restore`, `rdf`, and `graph`. See `docs/IMPLEMENTATION_PLAN.md`.
 
 mod commands;
 mod output;
@@ -13,13 +13,9 @@ use output::{OutputMode, Reporter};
 #[derive(Debug, Parser)]
 #[command(name = "arangox", version, about, long_about = None)]
 struct Cli {
-    /// Output mode. `text` (default) prints human-readable summaries; `json`
-    /// prints a machine-readable result object on stdout and newline-delimited
-    /// progress events on stderr (intended for programmatic callers).
-    ///
-    /// Named `--output-format` rather than `--output` because `dump` and
-    /// `export` take `--output` for their destination; one `--output` used for
-    /// both a format and a path collides at parse time.
+    /// How to print results, progress, and errors.
+    // Not named `--output`: `dump` and `export` take that for their destination,
+    // and one name for both a format and a path collides at parse time.
     #[arg(long = "output-format", global = true, value_enum, default_value_t = OutputMode::Text)]
     output_format: OutputMode,
 
@@ -30,9 +26,8 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Bulk-import CSV, TSV, JSON, or JSONL data into a collection.
-    ///
-    /// Boxed: `import` carries far more options than the other subcommands, and
-    /// an unboxed variant would size every `Command` to match it.
+    // Boxed: `import` carries far more options than the other subcommands, and
+    // an unboxed variant would size every `Command` to match it.
     Import(Box<commands::import::ImportArgs>),
     /// Export a collection or AQL query to JSONL, JSON, or CSV.
     Export(commands::export::ExportArgs),
@@ -40,9 +35,9 @@ enum Command {
     Dump(commands::dump::DumpArgs),
     /// Restore a database from a dump.
     Restore(commands::restore::RestoreArgs),
-    /// Bulk-import RDF (N-Triples/N-Quads) into a property graph.
+    /// Bulk-import RDF (N-Triples, N-Quads, or Turtle) as a graph.
     Rdf(commands::rdf::RdfArgs),
-    /// Create or drop a named graph over existing collections.
+    /// Create or drop a named graph.
     Graph(commands::graph::GraphArgs),
 }
 

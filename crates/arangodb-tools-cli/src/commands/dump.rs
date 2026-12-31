@@ -21,7 +21,8 @@ pub(crate) struct DumpArgs {
     #[command(flatten)]
     pub connection: ConnectionArgs,
 
-    /// Destination dump root: a directory, `file://` URI, or `s3://bucket/prefix`.
+    /// Destination dump root: a directory or a storage URI (`file://`, `s3://`,
+    /// `seaweed+s3://`, `gs://`, `az://`).
     #[arg(long)]
     pub output: String,
 

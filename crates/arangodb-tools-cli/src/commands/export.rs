@@ -38,7 +38,8 @@ pub(crate) struct ExportArgs {
     #[arg(long, value_name = "JSON")]
     pub bind_vars: Option<String>,
 
-    /// Output destination: a file path, `file://` URI, or `s3://bucket/key`.
+    /// Output destination: a file path or a storage URI (`file://`, `s3://`,
+    /// `seaweed+s3://`, `gs://`, `az://`).
     #[arg(long)]
     pub output: String,
 
