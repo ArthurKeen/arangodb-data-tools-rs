@@ -1,6 +1,6 @@
 [package]
 name = "arangodb-dump"
-description = "Create resumable, manifest-described ArangoDB database dumps."
+description = "Create manifest-described ArangoDB database dumps."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

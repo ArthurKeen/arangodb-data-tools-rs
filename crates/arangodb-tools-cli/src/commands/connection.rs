@@ -28,7 +28,7 @@ pub(crate) struct ConnectionArgs {
     #[arg(long, default_value = "_system")]
     pub database: String,
 
-    /// Username for basic authentication.
+    /// User to log in as. Goes with --password-env.
     #[arg(long)]
     pub username: Option<String>,
 

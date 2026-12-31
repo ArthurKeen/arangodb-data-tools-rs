@@ -33,8 +33,9 @@ pub(crate) struct ImportArgs {
     #[arg(long)]
     pub collection: String,
 
-    /// Input: a file path, `-` for standard input, a `file://` URI, or
-    /// `s3://bucket/key` (AWS_* env for credentials/region/endpoint).
+    /// Input: a file path, `-` for standard input, or a storage URI
+    /// (`file://`, `s3://`, `seaweed+s3://`, `gs://`, `az://`). Storage
+    /// credentials come from the provider's environment variables.
     #[arg(long)]
     pub input: String,
 
@@ -112,9 +113,9 @@ pub(crate) struct ImportArgs {
 
     /// Load a row whose field count differs from the header's.
     ///
-    /// Off by default: a short row silently yields a document with attributes
-    /// missing, and a long row silently discards the surplus, neither of which
-    /// shows up in a count.
+    /// Without this, such a row is an error. With it, a short row gives a
+    /// document with attributes missing and a long row loses its extra fields,
+    /// and neither shows up in a count.
     #[arg(long)]
     pub ignore_missing: bool,
 
@@ -176,7 +177,7 @@ pub(crate) struct ImportArgs {
     pub no_adaptive: bool,
 
     /// Enable resumable import: read and update a rolling checkpoint at this
-    /// location (a local path or `s3://bucket/key`). Re-running with the same
+    /// location (a local path or a storage URI). Re-running with the same
     /// checkpoint skips batches already committed by the previous run.
     #[arg(long, value_name = "URI")]
     pub checkpoint: Option<String>,

@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.74"
 license = "MIT"
 authors = ["Arthur Keen"]
-repository = "https://github.com/ArthurKeen/arangodb-data-tools-rs"
+repository = "https://github.com/arango-solutions-org/arangodb-data-tools-rs"
 description = "Python bindings (PyO3/maturin) for arangodb-data-tools-rs bulk data workflows."
 publish = false
 

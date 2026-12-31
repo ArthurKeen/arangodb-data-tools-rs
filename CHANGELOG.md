@@ -15,6 +15,9 @@ working across patch upgrades. Library APIs carry no such promise before `1.0`.
   error now says it is not a valid number. That error, and the one for
   `COLUMN=boolean`, also name `--datatype COLUMN=string` as the way to keep the
   value. Which values are accepted has not changed.
+- `--help` showed notes meant for developers, on `import` and `--output-format`.
+  It also left out Turtle, and every storage URI except `s3://` and `file://`.
+- The crates' repository links point to the arango-solutions copy.
 
 ## v0.1.5 — 2026-12-28
 

@@ -1,6 +1,6 @@
 [package]
 name = "arangodb-tools-cli"
-description = "The arangox command-line tool for ArangoDB import, export, dump, and restore workflows."
+description = "The arangox command-line tool for ArangoDB: import, export, dump, restore, RDF loading, and named graphs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
