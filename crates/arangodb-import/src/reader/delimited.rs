@@ -198,7 +198,8 @@ fn coerce(field: &str, kind: ColumnType, column: &str, line: u64) -> Result<Valu
     let bad = |expected: &str| Error::Parse {
         message: format!(
             "column '{column}' value '{field}' is not a valid {expected} \
-             (requested by --datatype {column}={expected})"
+             (requested by --datatype {column}={expected}); use --datatype \
+             {column}=string to keep it as text"
         ),
         line: Some(line),
         column: None,
@@ -353,13 +354,13 @@ fn infer_scalar(field: &str) -> Value {
     Value::String(field.to_owned())
 }
 
-/// Whether a numeric token is a whole number, written without a decimal point
-/// or an exponent.
+/// Whether a token is a whole number: digits, with an optional sign.
 ///
 /// Such a token is only worth converting when the conversion is exact: an
 /// integer the caller wrote in full should not come back with fewer digits.
 fn is_integral(token: &str) -> bool {
-    !token.contains(['.', 'e', 'E'])
+    let digits = token.strip_prefix(['+', '-']).unwrap_or(token);
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Returns `true` if `token` should be treated as a number rather than a
@@ -502,6 +503,47 @@ mod tests {
         };
         let consistent = ok_rows("phone\n0123456789\n5551234\n", dialect);
         assert!(consistent.iter().all(|r| r["phone"].is_string()));
+    }
+
+    /// A value that is no number at all is reported as that. It used to be
+    /// called "a whole number too large to store exactly" unless it happened to
+    /// contain a `.`, an `e` or an `E`.
+    #[test]
+    fn datatype_number_says_when_a_value_is_not_a_number() {
+        let error_for = |field: &str| {
+            let input: &'static str = Box::leak(format!("id,n\n1,\"{field}\"\n").into_boxed_str());
+            let transforms =
+                ColumnTransforms::new(&["n=number".to_string()], &[], &[], &[]).expect("valid");
+            let rows: Vec<_> = futures::executor::block_on(async {
+                read(
+                    input.as_bytes(),
+                    b',',
+                    transforms,
+                    DelimitedOptions::default(),
+                )
+                .collect()
+                .await
+            });
+            rows[0].as_ref().expect_err("must refuse").to_string()
+        };
+        for field in [
+            "abc", "hello", "1,000", " 5", "5 ", "12abc", "0x1F", "1.2.3", "-", "+", "NaN", "inf",
+        ] {
+            assert_eq!(
+                error_for(field),
+                format!(
+                    "parse error at line 2: column 'n' value '{field}' is not a valid number \
+                     (requested by --datatype n=number); use --datatype n=string to keep it \
+                     as text"
+                )
+            );
+            // Detection shares the whole-number check, and still keeps the text.
+            assert_eq!(infer_scalar(field), Value::String(field.into()));
+        }
+        for field in ["99999999999999999999", "-99999999999999999999"] {
+            let err = error_for(field);
+            assert!(err.contains("too large to store exactly"), "{err}");
+        }
     }
 
     /// `--datatype COLUMN=number` must be as lossless as detection is.
@@ -969,6 +1011,14 @@ mod tests {
         });
         let err = rows[0].as_ref().expect_err("must fail").to_string();
         assert!(err.contains("not a valid number"), "{err}");
+        let err = coerce("maybe", ColumnType::Boolean, "b", 2)
+            .expect_err("must fail")
+            .to_string();
+        assert!(err.contains("not a valid boolean"), "{err}");
+        assert!(
+            err.contains("use --datatype b=string"),
+            "names the alternative: {err}"
+        );
         assert!(
             err.contains("--datatype"),
             "names the flag that asked: {err}"
