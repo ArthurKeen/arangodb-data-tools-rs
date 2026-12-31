@@ -6,6 +6,16 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
+## Unreleased
+
+### Fixed
+
+- With `--datatype COLUMN=number`, a value that is not a number, such as `abc`
+  or `1,000`, was reported as "a whole number too large to store exactly". The
+  error now says it is not a valid number. That error, and the one for
+  `COLUMN=boolean`, also name `--datatype COLUMN=string` as the way to keep the
+  value. Which values are accepted has not changed.
+
 ## v0.1.5 — 2026-12-28
 
 ### Added
