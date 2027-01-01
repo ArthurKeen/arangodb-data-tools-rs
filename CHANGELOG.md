@@ -6,7 +6,25 @@ compatibility promise described in the README: within a `0.x` series no flag is
 renamed or removed and no flag changes meaning, so generated scripts keep
 working across patch upgrades. Library APIs carry no such promise before `1.0`.
 
-## Unreleased
+## v0.1.6 — 2026-12-31
+
+The first release on crates.io: `cargo install --locked arangodb-tools-cli`.
+
+### Changed
+
+- The crates now declare Rust 1.88 as the minimum. They said 1.74, but their
+  dependencies already needed 1.88.
+- The crates depend on each other by exact version, so Cargo cannot mix two
+  releases in one build.
+
+### Security
+
+- Updated the locked versions of `rustls`, `rustls-webpki`, `h2`, `zstd`,
+  `serde_json`, `tokio` and `url`, which had published security advisories.
+  `cargo install --locked` uses these versions.
+- Two advisories remain, both in `quick-xml` (RUSTSEC-2026-0194 and
+  RUSTSEC-2026-0195): a malicious reply from an object storage server could use
+  excessive CPU or memory. The fix needs a major upgrade of `object_store`.
 
 ### Fixed
 

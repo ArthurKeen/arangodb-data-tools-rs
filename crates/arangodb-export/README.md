@@ -14,11 +14,11 @@ JSON arrays), tracked in a manifest.
 
 ## Install
 
-Not on crates.io yet, so depend on the repository:
+Depend on an exact version, because the API can change in any release before 1.0:
 
 ```toml
 [dependencies]
-arangodb-export = { git = "https://github.com/arango-solutions-org/arangodb-data-tools-rs", tag = "v0.1.5" }
+arangodb-export = "=0.1.6"
 ```
 
 ## Example

@@ -53,11 +53,12 @@ bindings are sketched via PyO3.
 
 ## Where it stands
 
-**Alpha. The latest release is `v0.1.5` (2026-12-28).** The command line is stable within
-`0.1.x`; the library APIs are not yet. It is installed from the repository, as it is not on
-crates.io yet. The r2g relational-to-graph tool can generate its load scripts for `arangox`.
+**Alpha. The latest release is `v0.1.6` (2026-12-31).** The command line is stable within
+`0.1.x`; the library APIs are not yet. Install it from crates.io with
+`cargo install --locked arangodb-tools-cli`. The r2g relational-to-graph tool can generate its
+load scripts for `arangox`.
 
-Quality gates on that release: **373 tests pass, zero fail**, clippy clean under
+Quality gates on that release: **375 tests pass, zero fail**, clippy clean under
 `-D warnings`, CI running against a live ArangoDB 3.12 service with a weekly cross-backend
 matrix. Roughly 17,400 lines of Rust across nine crates.
 

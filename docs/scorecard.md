@@ -1,6 +1,6 @@
 # Project Scorecard — arangodb-data-tools-rs
 
-_Figures updated: 2026-12-29, for release `v0.1.5`. The grades and the reasoning behind them
+_Figures updated: 2026-12-31, for release `v0.1.6`. The grades and the reasoning behind them
 were last reviewed on 2026-10-06 (uncalled-capability sweep: destination guard, real retry counters,
 error-context rendering, and a correction to the redaction finding. Earlier on 2026-10-05: JWT authentication implemented, and a
 parse-time crash found in `dump`/`export` and fixed — see Authentication and the defect-shape
@@ -9,13 +9,13 @@ section)._
 _Method: full requirement audit of `RUST_ARANGODB_TOOLS_PRD.md`
 (every classification carrying a `file:line` citation checked mechanically against the source),
 kept current as gaps are closed or requirements added: 130 requirements at the audit, 134 now.
-Plus a live `cargo test --workspace` / `cargo clippy -- -D warnings` run on `v0.1.5`._
+Plus a live `cargo test --workspace` / `cargo clippy -- -D warnings` run on `v0.1.6`._
 
 ## Overall: **A− / the core is solid and honestly scoped; the gaps are in breadth, not in foundations**
 
 Four data pipelines — import, export, dump, restore — plus an RDF loader and a five-scheme
 storage abstraction are built, tested, and documented. The engineering discipline is real:
-**373 tests pass, zero fail, clippy is clean under `-D warnings`**, and CI runs against a live
+**375 tests pass, zero fail, clippy is clean under `-D warnings`**, and CI runs against a live
 ArangoDB 3.12 service with a weekly cross-backend matrix.
 
 The project is in alpha, with six tagged releases. What keeps it from going further is coverage
@@ -33,7 +33,7 @@ not captured, so a view that uses one restores without error and then fails at q
 | Core pipeline correctness | A− | Bounded backpressure, deterministic batch-index resume, manifest-last writes; dump refuses clusters by role |
 | Backup completeness | B+ | Collections, indexes, data and search views all round-trip. Custom analyzers are not dumped, so a view using one restores without error but cannot be queried |
 | Interoperability | D | Neither direction of `arangodump`/`arangorestore` compatibility exists; honestly disclosed, but a headline PRD goal |
-| Engineering quality | A | 373 tests green, clippy clean at `-D warnings`, live-server CI. Content-fidelity tests compare restored, exported and imported documents against the source field by field and type by type, not merely by count |
+| Engineering quality | A | 375 tests green, clippy clean at `-D warnings`, live-server CI. Content-fidelity tests compare restored, exported and imported documents against the source field by field and type by type, not merely by count |
 | Observability | A− | Structured JSON results and NDJSON progress on the five data subcommands; retry and server-error counters are now real, and a non-ArangoDB error body (a proxy's HTML page) is surfaced instead of discarded |
 | Security posture | A | Secrets never on argv or in process listings, TLS verified by default, `Secret` blocks `Debug`/`Display`, four explicit auth modes with conflicts refused, and AQL queries and bind variables redacted from `Debug` with a test that fails if the impl is replaced by a derive |
 | Library ergonomics | C+ | Crates are clean and documented, but the typed builders the PRD names as an alpha criterion are not built |
@@ -157,13 +157,13 @@ each documented invocation once.
 Everything in this document was checked rather than recalled:
 
 ```
-cargo test --workspace      373 passed, 0 failed, 1 ignored
+cargo test --workspace      375 passed, 0 failed, 1 ignored
 cargo clippy --workspace --all-targets -- -D warnings    clean
 cargo fmt --all --check     clean
 ```
 
-Scale: 9 crates, ~17,400 lines of Rust under `src/`, 19 integration test files. Six releases
-tagged, `v0.1.0` to `v0.1.5`; not on crates.io yet.
+Scale: 9 crates, ~17,400 lines of Rust under `src/`, 19 integration test files. Seven releases,
+`v0.1.0` to `v0.1.6`; the last is the first on crates.io.
 
 Throughput, from `docs/benchmarks.md`: ~270,000 docs/s for `arangox import` against ~382,000
 docs/s for `arangoimport` on a 200k-document JSONL fixture — but the two ran in different

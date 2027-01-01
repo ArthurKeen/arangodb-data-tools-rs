@@ -7,7 +7,7 @@ Google Cloud Storage and Azure directly, and it stops with an error when data
 would be lost. It is written in Rust, and the same code is available as
 libraries.
 
-> **Status: alpha.** The latest release is `v0.1.5`. The command line is stable
+> **Status: alpha.** The latest release is `v0.1.6`. The command line is stable
 > within `0.1.x`: flags are not renamed, removed or given a new meaning, so
 > scripts you generate keep working. The library APIs will still change.
 > Check [Known limitations](#known-limitations) before relying on it for backups.
@@ -53,12 +53,11 @@ The `arangoimport` behavior above was measured against ArangoDB 3.12; the
 
 ## Install
 
-`arangox` is not on crates.io yet, so install it from the repository. You need a
-stable [Rust toolchain](https://rustup.rs).
+You need [Rust](https://rustup.rs) 1.88 or later. The package is called
+`arangodb-tools-cli`, and it installs the `arangox` command.
 
 ```bash
-cargo install --locked --git https://github.com/arango-solutions-org/arangodb-data-tools-rs \
-  --tag v0.1.5 arangodb-tools-cli
+cargo install --locked arangodb-tools-cli
 
 arangox --version
 ```
@@ -258,11 +257,12 @@ The [CLI reference](docs/cli-reference.md#machine-readable-output) shows the
 output. There are also early [Python bindings](bindings/python) that run the
 import, export, dump and restore code in-process.
 
-To use the Rust libraries, depend on the repository:
+To use the Rust libraries, depend on an exact version, because their APIs can
+change in any release before 1.0:
 
 ```toml
 [dependencies]
-arangodb-import = { git = "https://github.com/arango-solutions-org/arangodb-data-tools-rs", tag = "v0.1.5" }
+arangodb-import = "=0.1.6"
 ```
 
 | Crate | What it does |
