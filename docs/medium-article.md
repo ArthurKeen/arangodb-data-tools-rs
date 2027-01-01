@@ -141,8 +141,8 @@ tracking ID" is a disclosure.
 
 **Update, December 2026.** The numbers above are from the audit in early October. Since then
 views are dumped and restored, two dumps can no longer overwrite each other, and the progress
-counters count. `v0.1.5` is the sixth tagged release, with 373 tests passing and 98 of 134
-requirements implemented.
+counters count. `v0.1.6` is the seventh release and the first on crates.io, with 375 tests
+passing and 98 of 134 requirements implemented.
 
 `arangodb-data-tools-rs` is in alpha and developed in the open:
 [github.com/arango-solutions-org/arangodb-data-tools-rs](https://github.com/arango-solutions-org/arangodb-data-tools-rs).

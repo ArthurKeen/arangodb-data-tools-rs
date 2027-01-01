@@ -11,11 +11,11 @@ machine-readable results and progress with `--output-format json`.
 
 ## Install
 
-Not on crates.io yet, so install it from the repository:
+You need [Rust](https://rustup.rs) 1.88 or later. This installs the `arangox`
+command:
 
 ```bash
-cargo install --locked --git https://github.com/arango-solutions-org/arangodb-data-tools-rs \
-  --tag v0.1.5 arangodb-tools-cli
+cargo install --locked arangodb-tools-cli
 ```
 
 ## Usage

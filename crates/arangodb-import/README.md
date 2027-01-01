@@ -16,11 +16,11 @@ concurrent sender workers that call ArangoDB's import API. Highlights:
 
 ## Install
 
-Not on crates.io yet, so depend on the repository:
+Depend on an exact version, because the API can change in any release before 1.0:
 
 ```toml
 [dependencies]
-arangodb-import = { git = "https://github.com/arango-solutions-org/arangodb-data-tools-rs", tag = "v0.1.5" }
+arangodb-import = "=0.1.6"
 ```
 
 ## Example

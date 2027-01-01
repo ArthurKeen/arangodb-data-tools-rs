@@ -1,7 +1,7 @@
 # ArangoDB Data Tools (Rust) — Project Status Summary
 
-**Status:** Phases 0–7 complete. Alpha; the latest release is `v0.1.5` (2026-12-28). Not on crates.io yet.
-**Last updated:** 2026-12-29 (release `v0.1.5`, commit `a89557d`).
+**Status:** Phases 0–7 complete. Alpha; the latest release is `v0.1.6` (2026-12-31), the first on crates.io.
+**Last updated:** 2026-12-31 (release `v0.1.6`).
 
 For graded project health and the full gap analysis, see [`docs/scorecard.md`](docs/scorecard.md).
 This document is the delivery view: what shipped, what is left, and in what order.
@@ -21,7 +21,7 @@ This document is the delivery view: what shipped, what is left, and in what orde
 | **6** | RDF import | N-Triples/N-Quads/Turtle streaming parsers, PGT and RPT graph models, deterministic hashed keys, literal and named-graph policies |
 | **7** | Cloud backends | GCS, Azure, SeaweedFS via the S3 gateway, cross-backend CI matrix, per-backend setup docs |
 
-**Since then**, in releases `v0.1.0` to `v0.1.5`: search views in dump and restore, JWT
+**Since then**, in releases `v0.1.0` to `v0.1.6`: search views in dump and restore, JWT
 authentication, named graphs (`graph create`/`graph drop`), CSV reshaping and dialect options,
 `--null-value`, exact handling of large numbers, parse errors that name the line, and a fix for
 `import --overwrite`, which lost data in `v0.1.0` to `v0.1.3`. See the
@@ -30,7 +30,7 @@ authentication, named graphs (`graph create`/`graph drop`), CSV reshaping and di
 **CLI:** one `arangox` binary with `import`, `export`, `dump`, `restore`, `rdf`, and `graph`
 subcommands, sharing one set of connection, auth, and output flags.
 
-**Quality gates, verified on `v0.1.5`:** 373 tests pass (0 fail, 1 ignored), clippy clean
+**Quality gates, verified on `v0.1.6`:** 375 tests pass (0 fail, 1 ignored), clippy clean
 under `-D warnings`, `cargo fmt --check` clean. CI runs against a live ArangoDB 3.12 service,
 with the cross-backend matrix on a weekly schedule.
 
@@ -77,11 +77,10 @@ gaps — 15 missing, 20 partial** — out of 134 requirements. Ranked by consequ
 
 ## Recommended sequence
 
-1. **Publish to crates.io.** Until then every user builds from the repository.
-2. **Custom analyzers**, the remaining correctness gap in backup completeness.
-3. **Typed builders (REQ-112).** Clears the last §21 alpha criterion and stabilizes the
+1. **Custom analyzers**, the remaining correctness gap in backup completeness.
+2. **Typed builders (REQ-112).** Clears the last §21 alpha criterion and stabilizes the
    library surface before anyone depends on it.
-4. **Interop, one direction first.** Reading official dumps is the more useful half.
+3. **Interop, one direction first.** Reading official dumps is the more useful half.
 
 ---
 

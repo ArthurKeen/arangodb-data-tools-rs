@@ -10,7 +10,7 @@ Source of truth for [`deck.html`](deck.html). One `##` heading per slide.
 
 Import · Export · Dump · Restore · RDF · Named graphs
 
-Alpha · v0.1.5 · 2026-12-29
+Alpha · v0.1.6 · 2026-12-31
 
 ---
 
@@ -93,10 +93,10 @@ proceeds, rather than blocking single-server users over a diagnostic call.
 
 ## Where it stands
 
-**373 tests pass · 0 fail · clippy clean at `-D warnings`**
+**375 tests pass · 0 fail · clippy clean at `-D warnings`**
 
 CI against a live ArangoDB 3.12, weekly cross-backend matrix.
-~17,400 lines of Rust across 9 crates. Six releases tagged, latest `v0.1.5`.
+~17,400 lines of Rust across 9 crates. Seven releases, latest `v0.1.6`, on crates.io.
 
 Audited against its own PRD, requirement by requirement:
 
@@ -147,8 +147,6 @@ Ranked by consequence, not effort:
 | **P0** | Custom analyzers; recognize encrypted `arangodump` directories |
 | **P1** | Typed library builders; `arangodump` interop (read direction first) |
 | **P2** | Resumable dump; parallel dump protocol; text-mode progress |
-
-Also waiting: the crates.io release.
 
 ---
 

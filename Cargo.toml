@@ -19,9 +19,10 @@ members = [
 exclude = ["bindings/python"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
-rust-version = "1.74"
+# The lowest version the locked dependencies build with (`time` needs it).
+rust-version = "1.88"
 license = "MIT"
 authors = ["Arthur Keen"]
 repository = "https://github.com/arango-solutions-org/arangodb-data-tools-rs"
@@ -44,15 +45,17 @@ all = { level = "warn", priority = -1 }
 [workspace.dependencies]
 # Internal crates. Both `path` (for in-workspace builds) and `version` (so the
 # crates are publishable to crates.io, where the path is dropped) are declared
-# here and inherited by members with `dep.workspace = true`.
-arangodb-tools-core = { version = "0.1.5", path = "crates/arangodb-tools-core" }
-arangodb-client = { version = "0.1.5", path = "crates/arangodb-client" }
-arangodb-storage = { version = "0.1.5", path = "crates/arangodb-storage" }
-arangodb-import = { version = "0.1.5", path = "crates/arangodb-import" }
-arangodb-export = { version = "0.1.5", path = "crates/arangodb-export" }
-arangodb-dump = { version = "0.1.5", path = "crates/arangodb-dump" }
-arangodb-restore = { version = "0.1.5", path = "crates/arangodb-restore" }
-arangodb-rdf = { version = "0.1.5", path = "crates/arangodb-rdf" }
+# here and inherited by members with `dep.workspace = true`. The version is exact
+# because library APIs may change in any 0.1.x release, so mixing releases can
+# fail to build.
+arangodb-tools-core = { version = "=0.1.6", path = "crates/arangodb-tools-core" }
+arangodb-client = { version = "=0.1.6", path = "crates/arangodb-client" }
+arangodb-storage = { version = "=0.1.6", path = "crates/arangodb-storage" }
+arangodb-import = { version = "=0.1.6", path = "crates/arangodb-import" }
+arangodb-export = { version = "=0.1.6", path = "crates/arangodb-export" }
+arangodb-dump = { version = "=0.1.6", path = "crates/arangodb-dump" }
+arangodb-restore = { version = "=0.1.6", path = "crates/arangodb-restore" }
+arangodb-rdf = { version = "=0.1.6", path = "crates/arangodb-rdf" }
 
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
